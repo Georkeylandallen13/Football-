@@ -82,6 +82,24 @@
   #btnE{right:calc(env(safe-area-inset-right) + 116px);bottom:calc(env(safe-area-inset-bottom) + 20px);
     width:62px;height:62px;font-size:10px}
 
+  #powSweet{position:absolute;top:0;height:100%;width:9px;margin-left:-4px;border-radius:2px;
+    background:rgba(111,227,154,.85);box-shadow:0 0 6px rgba(111,227,154,.7)}
+  #plays{position:fixed;left:50%;transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom) + 196px);z-index:16;display:none;
+    flex-direction:column;align-items:center;gap:7px;pointer-events:auto}
+  #plays.on{display:flex}
+  #ptabs{display:flex;gap:6px;background:rgba(7,11,17,.78);border:1px solid rgba(255,255,255,.14);
+    border-radius:9px;padding:4px}
+  .ptab{font:600 11px/1 ui-monospace,monospace;letter-spacing:.09em;color:#9fb0c4;
+    padding:7px 12px;border-radius:6px}
+  .ptab.on{background:#ff8a2b;color:#0b0f14}
+  #plist{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:min(760px,94vw)}
+  .pbtn{font:600 11px/1.15 ui-monospace,monospace;letter-spacing:.05em;color:#e8eef5;
+    background:rgba(12,18,26,.86);border:1px solid rgba(255,255,255,.16);border-radius:8px;
+    padding:9px 11px;text-align:center;max-width:170px}
+  .pbtn.on{background:#ff8a2b;color:#0b0f14;border-color:#ffb27a}
+  .pbtn.off{opacity:.38}
+
   #pow{position:fixed;left:50%;transform:translateX(-50%);
     bottom:calc(env(safe-area-inset-bottom) + 150px);width:190px;height:11px;border-radius:6px;
     background:rgba(7,11,17,.72);border:1px solid rgba(255,255,255,.16);z-index:15;
@@ -153,7 +171,15 @@
 <div class="btn" id="btnB">SPRINT</div>
 <div class="btn" id="btnD">JUKE</div>
 <div class="btn" id="btnE">HURDLE</div>
-<div id="pow"><i id="powFill"></i></div>
+<div id="pow"><i id="powFill"></i><i id="powSweet"></i></div>
+<div id="plays">
+  <div id="ptabs">
+    <div class="ptab on" data-cat="pass">PASS</div>
+    <div class="ptab" data-cat="run">RUN</div>
+    <div class="ptab" data-cat="kick">SPECIAL</div>
+  </div>
+  <div id="plist"></div>
+</div>
 <div class="btn" id="btnC" style="display:none">PLAY</div>
 <div class="tgt" id="t1">1</div>
 <div class="tgt" id="t2">2</div>
@@ -215,6 +241,9 @@ const S = {
   power: 0,
   charging: false,
   playName: '',
+  playCat: 'pass',
+  kickKind: null,
+  kickT: 0,
   practice: true,
   running: false,
   msgT: 0,
@@ -661,14 +690,27 @@ function spawnEnts() {
     { n: 'STREAK CROSS', a: 'streak', b: 'drag' },
     { n: 'POST CORNER', a: 'post', b: 'corner' }
   ];
-  if (!S.playName) S.playName = PLAYS[Math.floor(Math.random() * PLAYS.length)].n;
-  const pl = PLAYS.find(function(p){ return p.n === S.playName; }) || PLAYS[0];
-  ents.o_wr1.route = routeFor(pl.a, S.los, -1);
-  ents.o_wr2.route = routeFor(pl.b, S.los, 1);
+  if (S.playCat === 'run') {
+    // run call: both receivers turn into blockers, the quarterback carries it
+    ents.o_wr1.route = [[-12, S.los + 2], [-14, S.los + 5], [-15, S.los + 8]];
+    ents.o_wr2.route = [[2, S.los + 2], [4, S.los + 5], [6, S.los + 8]];
+    ents.o_wr1.routeKind = 'block'; ents.o_wr2.routeKind = 'block';
+  } else if (S.playCat === 'kick') {
+    ents.o_wr1.route = [[-9, S.los + 1], [-9, S.los + 1], [-9, S.los + 1]];
+    ents.o_wr2.route = [[9, S.los + 1], [9, S.los + 1], [9, S.los + 1]];
+    ents.o_wr1.routeKind = 'block'; ents.o_wr2.routeKind = 'block';
+  } else {
+    if (!S.playName || !PLAYS.find(function(p){ return p.n === S.playName; })) {
+      S.playName = PLAYS[Math.floor(Math.random() * PLAYS.length)].n;
+    }
+    const pl = PLAYS.find(function(p){ return p.n === S.playName; }) || PLAYS[0];
+    ents.o_wr1.route = routeFor(pl.a, S.los, -1);
+    ents.o_wr2.route = routeFor(pl.b, S.los, 1);
+    ents.o_wr1.routeKind = pl.a; ents.o_wr2.routeKind = pl.b;
+  }
   ents.o_wr1.routeT = 0; ents.o_wr2.routeT = 0;
   if (ents.d_db1) ents.d_db1.coverKey = 'o_wr1';
   if (ents.d_db2) ents.d_db2.coverKey = 'o_wr2';
-  ents.o_wr1.routeKind = pl.a; ents.o_wr2.routeKind = pl.b;
 }
 
 // line of scrimmage + yellow first down line
@@ -1113,7 +1155,8 @@ function aiDefender(e, dt, carrier) {
   if (S.ball.mode === 'flight') {
     if (breakOnBall(e, dt)) return;
   }
-  if (carrier) {
+  const qbHolding = carrier && carrier.key === 'o_qb' && S.ball.mode === 'held' && carrier.pos.z <= S.los + 0.6;
+  if (carrier && !qbHolding) {
     // pursuit: aim ahead of the ball carrier, not at his back
     const lp = leadPoint.call(e.pos, carrier, 8.6);
     const d = dist2d(e.pos, carrier.pos);
@@ -1140,7 +1183,7 @@ function aiRusher(e, dt, carrier) {
   stepEnt(e, dt, tgt.pos.x - e.pos.x, tgt.pos.z - e.pos.z, dist2d(e.pos, tgt.pos) > 4);
 }
 
-function throwTo(targetKey, power) {
+function throwTo(targetKey, power, drift) {
   const qb = ents.o_qb;
   const t = ents[targetKey];
   if (!t || !qb || S.ball.mode !== 'held') return;
@@ -1165,6 +1208,12 @@ function throwTo(targetKey, power) {
   for (const k in ents) {
     if (k.indexOf('d_') !== 0) continue;
     if (dist2d(ents[k].pos, qb.pos) < 2.4) press += 1;
+  }
+  if (drift && drift > 0) {
+    const perp0 = Math.atan2(lead.z - qb.pos.z, lead.x - qb.pos.x) + Math.PI / 2;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    lead.x += Math.cos(perp0) * drift * flight * 0.55 * side;
+    lead.z += Math.sin(perp0) * drift * flight * 0.55 * side;
   }
   if (press > 0) {
     const err = (Math.random() - 0.5) * 0.28 * press;
@@ -1250,19 +1299,22 @@ function resolveThrow() {
     const e = ents[k];
     if (e.downT > 0) continue;
     const d = dist2d(e.pos, b.pos);
-    if (d < 2.4) cands.push({ e: e, d: d, def: k.indexOf('d_') === 0 });
+    const isTgt = b.targetKey === k;
+    const reach = k.indexOf('d_') === 0 ? 2.2 : (isTgt ? 2.9 : 2.5);
+    if (d < reach) cands.push({ e: e, d: d, def: k.indexOf('d_') === 0, tgt: isTgt });
   }
   // whoever is closest, but a defender who is right there gets first claim
   cands.sort(function(x, y){
-    const sx = x.d + (x.def ? -0.45 : 0);
-    const sy = y.d + (y.def ? -0.45 : 0);
+    // the man the ball was thrown to gets the benefit of the doubt
+    const sx = x.d + (x.tgt ? -0.55 : 0);
+    const sy = y.d + (y.tgt ? -0.55 : 0);
     return sx - sy;
   });
   let best = null, bestD = 1e9, isDef = false;
   if (cands.length) {
     const pick = cands[0];
     // jump ball: the taller, better positioned man wins more of them
-    if (cands[1] && Math.abs(cands[0].d - cands[1].d) < 0.8 && Math.random() < 0.35) {
+    if (cands[1] && Math.abs(cands[0].d - cands[1].d) < 0.8 && Math.random() < 0.22) {
       const two = cands[Math.random() < 0.5 ? 0 : 1];
       best = two.e; isDef = two.def; bestD = two.d;
     } else { best = pick.e; isDef = pick.def; bestD = pick.d; }
@@ -1294,8 +1346,56 @@ function resolveThrow() {
   callout('CAUGHT', '#7ff0a8');
 }
 
+function startKick(kind) {
+  S.phase = 'kick';
+  S.kickKind = kind;
+  S.kickT = 0;
+  S.ball.mode = 'kick';
+  const qb = ents.o_qb;
+  S.ball.from.set(qb ? qb.pos.x : 0, 1.4, S.los + 1.2);
+  const aimZ = kind === 'fg' ? Z1 + 2 : Math.min(Z1 - 2, S.los + 42);
+  S.ball.to.set(0, kind === 'fg' ? 3.4 : 1.2, aimZ);
+  S.ball.h = kind === 'fg' ? 5.2 : 6.4;
+  S.ball.t = 0; S.ball.dur = 1.25;
+  S.ball.pos.copy(S.ball.from);
+  ballMesh.position.copy(S.ball.pos);
+  el('btnAct').classList.add('off');
+  el('btnC').classList.add('off');
+  say(kind === 'fg' ? 'FIELD GOAL' : 'PUNT', '#ffb27a');
+}
+
+function resolveKick() {
+  const yards = Z1 - S.los;
+  if (S.kickKind === 'fg') {
+    const p = clamp(1.16 - yards * 0.019, 0.1, 0.94);
+    const good = yards <= 48 && Math.random() < p;
+    if (good) {
+      S.score[S.poss] += 3;
+      setHud();
+      say('FIELD GOAL IS GOOD', S.poss === 'me' ? '#ffb27a' : '#8fbaff');
+      netEvent('ev', { kind: 'fg', score: S.score });
+    } else {
+      say('NO GOOD', '#ff7a5a');
+    }
+  } else {
+    say('PUNT AWAY', '#9ee6ff');
+  }
+  const spot = S.kickKind === 'fg' ? 70 : Math.min(Z1 - 3, S.los + 42);
+  S.kickKind = null;
+  S.phase = 'dead';
+  setTimeout(function(){
+    if (S.score.me >= 21 || S.score.opp >= 21) { endGame(); return; }
+    flipPossession(spot);
+  }, 1200);
+}
+
 function snapBall() {
   snapAt = performance.now();
+  if (S.playCat === 'kick' && S.poss === 'me') {
+    startKick(S.playName === 'PUNT' ? 'punt' : 'fg');
+    netEvent('snap');
+    return;
+  }
   S.phase = 'live';
   S.clock = 40;
   S.ball.mode = 'held';
@@ -1303,9 +1403,11 @@ function snapBall() {
   S.carrierKey = 'o_qb';
   S.ctrl = S.poss === 'me' ? 'o_qb' : null;
   S.throwTarget = null;
-  el('btnAct').textContent = 'PASS';
+  el('btnAct').textContent = S.playCat === 'run' ? 'RUN' : 'PASS';
+  el('btnAct').classList.toggle('off', S.playCat === 'run');
   el('btnC').classList.toggle('off', S.poss !== 'me');
   el('msg').classList.remove('on');
+  renderPlays();
 }
 
 function endPlay(spotZ, incomplete) {
@@ -1357,6 +1459,10 @@ function flipPossession(los) {
 
 function newPlay() {
   S.phase = 'pre';
+  if (S.poss !== 'me') {
+    S.playCat = 'pass';
+    S.playName = PLAYBOOK.pass[Math.floor(Math.random() * PLAYBOOK.pass.length)];
+  }
   spawnEnts();
   S.ball.mode = 'held';
   S.carrierKey = null;
@@ -1366,6 +1472,8 @@ function newPlay() {
   el('btnAct').classList.add('off');
   el('btnC').classList.add('off');
   setHud();
+  if (S.poss === 'me' && !S.playName) S.playName = PLAYBOOK.pass[0];
+  renderPlays();
   netOnPre();
 }
 
@@ -1388,7 +1496,8 @@ function endGame() {
 }
 
 function humanMoves(e, dt) {
-  stepEnt(e, dt, input.x, -input.y, input.sprint);
+  // the camera looks down +z, so screen-right is world -x: flip x to match the stick
+  stepEnt(e, dt, -input.x, -input.y, input.sprint);
 }
 
 // bodies are solid: nobody runs through anybody, blocks happen naturally
@@ -1444,11 +1553,28 @@ function tick(dt) {
     placeCamera(dt);
     return;
   }
+  if (S.phase === 'kick') {
+    S.kickT += 1 / 60;
+    const u = clamp(S.kickT / (S.ball.dur || 1.25), 0, 1);
+    S.ball.pos.lerpVectors(S.ball.from, S.ball.to, u);
+    S.ball.pos.y = THREE.MathUtils.lerp(S.ball.from.y, S.ball.to.y, u) + Math.sin(u * Math.PI) * (S.ball.h || 4);
+    ballMesh.position.copy(S.ball.pos);
+    ballMesh.lookAt(S.ball.to.x, S.ball.pos.y, S.ball.to.z);
+    for (const k in ents) animateEnt(ents[k], S.kickT);
+    placeCamera(S.kickT);
+    if (u >= 1) resolveKick();
+    return;
+  }
   if (S.phase === 'live') {
     if (S.charging) {
       S.power = Math.min(1, S.power + dt * 0.95);
       const f = el('powFill');
       if (f) f.style.width = Math.round(S.power * 100) + '%';
+      const sw = el('powSweet');
+      if (sw) {
+        const tgt = pickTargetByAim() || bestReceiver();
+        sw.style.left = Math.round(idealPower(tgt) * 100) + '%';
+      }
     }
     const carrier = findCarrier();
     const humanOff = S.poss === 'me';
@@ -1641,6 +1767,45 @@ addEventListener('resize', onResize);
 addEventListener('orientationchange', function(){ setTimeout(onResize, 120); });
 onResize();
 
+// ---------------------------------------------------------------- play call
+const PLAYBOOK = {
+  pass: ['SLANT AND GO', 'OUT AND POST', 'CURL FLAT', 'STREAK CROSS', 'POST CORNER'],
+  run: ['QB KEEP LEFT', 'QB KEEP RIGHT', 'QB DRAW'],
+  kick: ['FIELD GOAL', 'PUNT']
+};
+function callPlay(cat, name) {
+  S.playCat = cat;
+  S.playName = name;
+  // a called play is set before the snap, so re-dress the formation on the spot
+  if (S.phase === 'pre') { const l = S.los; spawnEnts(); S.los = l; }
+  renderPlays();
+}
+function renderPlays() {
+  const box = el('plays'), list = el('plist');
+  if (!box || !list) return;
+  box.classList.toggle('on', S.phase === 'pre' && S.poss === 'me');
+  for (const t of document.querySelectorAll('.ptab')) {
+    t.classList.toggle('on', t.getAttribute('data-cat') === S.playCat);
+  }
+  list.innerHTML = '';
+  const cat = S.playCat || 'pass';
+  for (const n of PLAYBOOK[cat]) {
+    const b = document.createElement('div');
+    b.className = 'pbtn' + (S.playName === n ? ' on' : '');
+    b.textContent = n;
+    const fgBlocked = cat === 'kick' && n === 'FIELD GOAL' && (S.down !== 4 || Z1 - S.los > 52);
+    const puntBlocked = cat === 'kick' && n === 'PUNT' && S.down !== 4;
+    if (fgBlocked || puntBlocked) { b.classList.add('off'); b.textContent = n + ' (4TH)'; }
+    if (!fgBlocked && !puntBlocked) {
+      b.addEventListener('click', function(){ callPlay(cat, n); });
+    }
+    list.appendChild(b);
+  }
+}
+for (const t of document.querySelectorAll('.ptab')) {
+  t.addEventListener('click', function(){ callPlay(t.getAttribute('data-cat'), PLAYBOOK[t.getAttribute('data-cat')][0]); });
+}
+
 // ---------------------------------------------------------------- ui + input
 function showScreen(id) {
   for (const s of ['menu', 'waiting', 'over']) {
@@ -1746,21 +1911,53 @@ function bestReceiver() {
   }
   return best;
 }
+// the stick picks the man while you charge: push at him, that is who gets it
+function pickTargetByAim() {
+  const m = Math.hypot(input.x, input.y);
+  if (m < 0.35 || !ents.o_qb) return null;
+  const ax = -input.x / m, az = -input.y / m;   // screen space to world
+  let best = null, bd = 0.25;
+  for (const k of ['o_wr1', 'o_wr2']) {
+    const w = ents[k];
+    if (!w) continue;
+    const dx = w.pos.x - ents.o_qb.pos.x, dz = w.pos.z - ents.o_qb.pos.z;
+    const dl = Math.hypot(dx, dz) || 1;
+    const dot = (dx / dl) * ax + (dz / dl) * az;
+    if (dot > bd) { bd = dot; best = k; }
+  }
+  return best;
+}
+function idealPower(key) {
+  const qb = ents.o_qb, t = ents[key];
+  if (!qb || !t) return 0.5;
+  const d0 = Math.hypot(t.pos.x - qb.pos.x, t.pos.z - qb.pos.z);
+  return clamp((d0 - 6) / 46, 0.06, 1);
+}
 function releaseThrow() {
   if (!S.charging) return;
   S.charging = false;
-  const key = bestReceiver();
+  const key = pickTargetByAim() || bestReceiver();
   const pw = S.power;
+  const ideal = idealPower(key);
+  const err = pw - ideal;
   S.power = 0;
   S.throwTarget = false;
   el('btnAct').textContent = 'PASS';
   el('pow').classList.remove('on');
-  throwTo(key, pw);
+  // release grade: the meter has a window, hitting it is a clean ball
+  let grade = '';
+  const a = Math.abs(err);
+  if (a <= 0.07) grade = 'PERFECT';
+  else if (a <= 0.16) grade = err < 0 ? 'A TOUCH SHORT' : 'A TOUCH LONG';
+  else if (err < 0) grade = 'UNDERCOOKED';
+  else grade = 'OVERTHROWN';
+  throwTo(key, pw, a <= 0.07 ? 0 : Math.min(0.35, a * 0.55));
   netEvent('throw', { key: key, power: pw });
+  say(grade, a <= 0.07 ? '#7ff0a8' : '#ffb27a');
 }
 function actPress() {
   if (S.phase === 'pre' && S.poss === 'me') { snapBall(); netEvent('snap'); return; }
-  if (S.phase === 'live' && S.poss === 'me' && S.ball.mode === 'held') {
+  if (S.phase === 'live' && S.poss === 'me' && S.ball.mode === 'held' && S.playCat !== 'run') {
     if (!S.throwTarget) { S.throwTarget = true; el('btnAct').textContent = 'HOLD'; return; }
     S.charging = true; S.power = 0; el('pow').classList.add('on');
     return;
@@ -2034,7 +2231,8 @@ connectReady();
 setHud();
 window.GRID = { S: S, ents: ents, input: input, tick: tick, snap: snapBall, throwTo: throwTo,
   start: startGame, NET: NET, ask: snapEnts, doDive: doDive, doJuke: doJuke, doSpin: doSpin,
-  doHurdle: doHurdle, doCelebrate: doCelebrate, animateEnt: animateEnt };
+  doHurdle: doHurdle, doCelebrate: doCelebrate, animateEnt: animateEnt,
+  cam: cam, THREE: THREE, camera: cam };
 
 </script>
 </body>
