@@ -67,15 +67,23 @@
     border:2px solid rgba(255,255,255,.22);background:rgba(16,22,31,.74);backdrop-filter:blur(4px)}
   .btn.down{transform:scale(.94);background:rgba(255,255,255,.18)}
   .btn.off{opacity:.35}
-  #btnAct{right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 24px);
+  #btnAct{right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 34px);
     width:92px;height:92px;font-size:14px;
     background:radial-gradient(circle at 50% 35%,#ff8a3c,#cf5a14 78%);
     border-color:rgba(255,205,150,.55);
     box-shadow:0 8px 22px rgba(207,90,20,.42),inset 0 1px 0 rgba(255,255,255,.35)}
-  #btnB{right:calc(env(safe-area-inset-right) + 126px);bottom:calc(env(safe-area-inset-bottom) + 66px);
+  #btnB{right:calc(env(safe-area-inset-right) + 132px);bottom:calc(env(safe-area-inset-bottom) + 92px);
     width:60px;height:60px;font-size:11px}
-  #btnC{right:calc(env(safe-area-inset-right) + 24px);bottom:calc(env(safe-area-inset-bottom) + 128px);
+  #btnC{right:calc(env(safe-area-inset-right) + 26px);bottom:calc(env(safe-area-inset-bottom) + 158px);
     width:60px;height:60px;font-size:11px}
+
+  #btnD{right:calc(env(safe-area-inset-right) + 140px);bottom:calc(env(safe-area-inset-bottom) + 22px);
+    width:60px;height:60px;font-size:11px}
+
+  #pad{position:fixed;right:calc(env(safe-area-inset-right) + 4px);
+    bottom:calc(env(safe-area-inset-bottom) + 4px);width:222px;height:180px;z-index:14;
+    border-radius:26px;background:rgba(7,11,17,.78);backdrop-filter:blur(6px);
+    border:1px solid rgba(255,255,255,.08);pointer-events:none}
 
   /* target buttons over receivers */
   .tgt{position:fixed;z-index:17;width:64px;height:64px;border-radius:50%;
@@ -86,6 +94,10 @@
   .tgt.live{display:flex}
 
   /* ---------- screens */
+  #qualRow{display:flex;gap:8px;justify-content:center}
+  .qbtn{padding:8px 16px;border-radius:8px;border:1px solid rgba(255,255,255,.25);
+    color:#cfd8e4;font-weight:800;font-size:12px;letter-spacing:.08em;cursor:pointer}
+  .qbtn.on{background:#e2622c;color:#fff;border-color:#e2622c}
   .screen{position:fixed;inset:0;z-index:40;display:none;flex-direction:column;
     align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px;
     background:radial-gradient(120% 100% at 50% 0%,rgba(18,26,38,.94),rgba(4,6,9,.98))}
@@ -126,8 +138,10 @@
 
 <div id="zone"></div>
 <div id="stick"><div id="knob"></div></div>
+<div id="pad"></div>
 <div class="btn" id="btnAct">SNAP</div>
 <div class="btn" id="btnB">SPRINT</div>
+<div class="btn" id="btnD">JUKE</div>
 <div class="btn" id="btnC" style="display:none">PLAY</div>
 <div class="tgt" id="t1">1</div>
 <div class="tgt" id="t2">2</div>
@@ -137,6 +151,7 @@
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
   <div class="row">
+    <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
     <button id="bPractice">PRACTICE CPU</button>
   </div>
@@ -323,15 +338,74 @@ function goalPost(z, flip) {
 goalPost(Z0 - 2, true);
 goalPost(Z1 + 2, false);
 
-(function stands() {
+(function stadium() {
   const mat = new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.95 });
+  const crowdCols = [0xc2432e, 0x2e56a8, 0xd8d2c4, 0x3a3f47, 0xe0a23c, 0x5a7d4a];
+  const crowdGeos = [];
+  const dummy = new THREE.Object3D();
+  const crowdMats = crowdCols.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+  const buckets = crowdMats.map(() => []);
   for (const side of [-1, 1]) {
     for (let t = 0; t < 3; t++) {
       const h = 3 + t * 3.4;
       const b = new THREE.Mesh(new THREE.BoxGeometry(4, h, 150), mat);
       b.position.set(side * (HW + 14 + t * 5), h/2, (EZ * 2 + 100)/2);
       scene.add(b);
+      // seated crowd rows on this tier
+      const rows = 5;
+      for (let r = 0; r < rows; r++) {
+        const zz = (EZ * 2 + 100)/2 - 72 + r * 30 + t * 1.6;
+        const y = h/2 + 1.4 + r * 0.62;
+        for (let cx = -66; cx <= 66; cx += 2.6) {
+          buckets[Math.floor(Math.random() * buckets.length)].push(
+            [side * (HW + 12.2 + t * 5), y, zz + cx * 0.06 + cx]);
+        }
+      }
     }
+  }
+  buckets.forEach((list, i) => {
+    const inst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.75, 0.45), crowdMats[i], list.length);
+    list.forEach((p, j) => {
+      dummy.position.set(p[0], p[1], p[2]);
+      dummy.rotation.y = (Math.random() - 0.5) * 0.4;
+      dummy.updateMatrix();
+      inst.setMatrixAt(j, dummy.matrix);
+    });
+    inst.castShadow = false; inst.receiveShadow = false;
+    scene.add(inst);
+  });
+
+  // sideline wall + team benches
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x232c3a, roughness: 0.85 });
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.1, 118), wallMat);
+    wall.position.set(side * (HW + 1.6), 0.55, (EZ * 2 + 100)/2);
+    wall.castShadow = true; scene.add(wall);
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 10), wallMat);
+    bench.position.set(side * (HW + 4.6), 0.25, (EZ * 2 + 100)/2 + (side > 0 ? -30 : 30));
+    scene.add(bench);
+  }
+
+  // light pylons: 4 towers with emissive heads
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x39414d, roughness: 0.6, metalness: 0.4 });
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0xfff3d6, emissive: 0xffe9b8, emissiveIntensity: 1.6 });
+  for (const sz of [Z0 + 6, (Z0 + Z1) / 2, Z1 - 6]) for (const sx of [-1, 1]) {
+    const g = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 26, 8), poleMat);
+    pole.position.y = 13; pole.castShadow = true; g.add(pole);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.2, 0.6), lampMat);
+    head.position.y = 26.6; g.add(head);
+    const glow = new THREE.PointLight(0xfff4dc, 0.35, 60);
+    glow.position.y = 26;
+    g.add(glow);
+    g.position.set(sx * (HW + 5), 0, sz);
+    scene.add(g);
+  }
+  // two real lights so the turf has hot spots
+  for (const sz of [Z0 + 30, Z1 - 30]) {
+    const pl = new THREE.PointLight(0xfff0d0, 0.5, 90);
+    pl.position.set(0, 26, sz);
+    scene.add(pl);
   }
 })();
 
@@ -404,14 +478,20 @@ function makePlayer(color, accent, number) {
   const fm = new THREE.Group();
   fm.position.set(0, 0.15, 0.16);
   neckG.add(fm);
-  for (let i = 0; i < 3; i++) {
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2, 6), gear);
+  for (let i = 0; i < 4; i++) {
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.3, 6), gear);
     bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, -i * 0.055, 0.05 + i * 0.012);
+    bar.position.set(0, -i * 0.06, 0.09 + i * 0.014);
     fm.add(bar);
   }
-  const barV = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.19, 6), gear);
-  barV.position.set(0, -0.05, 0.1);
+  for (const sd of [-1, 1]) {
+    const side = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 6), gear);
+    side.rotation.x = Math.PI / 2;
+    side.position.set(sd * 0.145, -0.09, 0.1);
+    fm.add(side);
+  }
+  const barV = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.26, 6), gear);
+  barV.position.set(0, -0.09, 0.19);
   fm.add(barV);
 
   const arms = [], elbows = [];
@@ -473,7 +553,8 @@ function spawnEnts() {
     scene.add(made.group);
     ents[key] = { key: key, team: team, role: role, group: made.group, rig: made, limbs: made,
       pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(),
-      facing: 0, gait: 0, routeT: 0, route: null, hasBall: false };
+      facing: 0, gait: 0, routeT: 0, route: null, hasBall: false,
+      moveCd: 0, animJuke: 0, animSpin: 0, animDive: 0, spinFrom: 0, downT: 0 };
   };
   mk('o_qb', S.poss, 'qb', 0, S.los - 4);
   mk('o_wr1', S.poss, 'wr', -15, S.los - 1);
@@ -489,18 +570,20 @@ function spawnEnts() {
 // line of scrimmage + yellow first down line
 const losLine = new THREE.Mesh(
   new THREE.PlaneGeometry(HW * 2 - 2, 0.34),
-  new THREE.MeshBasicMaterial({ color: 0x1b2a4a, transparent: true, opacity: 0.85, depthWrite: false })
+  new THREE.MeshBasicMaterial({ color: 0x0a1220, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false })
 );
 losLine.rotation.x = -Math.PI / 2;
-losLine.position.y = 0.035;
+losLine.position.y = 0.07;
+losLine.renderOrder = 6;
 scene.add(losLine);
 
 const fdLine = new THREE.Mesh(
-  new THREE.PlaneGeometry(HW * 2 - 2, 0.3),
-  new THREE.MeshBasicMaterial({ color: 0xffd21e, transparent: true, opacity: 0.95, depthWrite: false })
+  new THREE.PlaneGeometry(HW * 2 - 2, 0.55),
+  new THREE.MeshBasicMaterial({ color: 0xffe12e, transparent: true, opacity: 1, depthWrite: false, depthTest: false })
 );
 fdLine.rotation.x = -Math.PI / 2;
-fdLine.position.y = 0.04;
+fdLine.position.y = 0.09;
+fdLine.renderOrder = 5;
 scene.add(fdLine);
 
 function updateLines() {
@@ -521,6 +604,17 @@ ballMesh.castShadow = true;
 scene.add(ballMesh);
 
 const el = id => document.getElementById(id);
+const QUALITY = { low: { pr: 0.66, shadow: false }, med: { pr: 1, shadow: true }, high: { pr: Math.min(2, window.devicePixelRatio || 1), shadow: true } };
+let quality = 'med';
+try { quality = (navigator.deviceMemory || 4) >= 4 ? 'high' : 'med'; } catch(_) {}
+function applyQuality(q) {
+  quality = q;
+  const cfg = QUALITY[q];
+  renderer.setPixelRatio(Math.min(cfg.pr, window.devicePixelRatio || 1));
+  renderer.shadowMap.enabled = cfg.shadow;
+  if (window.sun) sun.castShadow = cfg.shadow;
+}
+applyQuality(quality);
 function say(t, col) {
   const m = el('msg');
   m.textContent = t; m.style.color = col || '#fff';
@@ -548,6 +642,7 @@ function setHud() {
 }
 
 function stepEnt(e, dt, dirX, dirZ, sprint) {
+  if (e.moveCd > 0) e.moveCd -= dt;
   const base = e.team === 'opp' || e.team === 'me' ? 7.6 : 7.6;
   const sp = (sprint ? 10.4 : base);
   const len = Math.hypot(dirX, dirZ);
@@ -653,11 +748,83 @@ function animateEnt(e, dt) {
     }
   }
 
+  // juke lean, spin rotation, dive pitch
+  if (e.animJuke > 0) {
+    e.animJuke -= dt;
+    e.group.rotation.z += Math.sin(e.animJuke * 14) * 0.22;
+  }
+  if (e.animSpin > 0) {
+    e.animSpin -= dt;
+    const u = 1 - e.animSpin / 0.55;
+    e.group.rotation.y = e.spinFrom + u * Math.PI * 2;
+  }
+  if (e.animDive > 0) {
+    e.animDive -= dt;
+    const u = 1 - e.animDive / 0.6;
+    R.spine.rotation.x = -0.05 + u * 1.5;
+    R.trunk.position.y = 1.16 - u * 0.75;
+    R.arms[0].rotation.x = -1.9; R.arms[1].rotation.x = -1.9;
+    if (e.animDive <= 0) { e.downT = 0.8; }
+  }
+  // tackled: on the turf, then get up
+  if (e.downT > 0) {
+    e.downT -= dt;
+    R.trunk.position.y = 0.55;
+    R.spine.rotation.x = 1.2;
+    R.legs[0].rotation.x = 0.9; R.legs[1].rotation.x = 0.4;
+    if (e.downT <= 0) R.trunk.position.y = 1.16;
+  }
+
   // ball in hand position
   if (e.hasBall) {
     e.group.position.y = 0;
   }
 }
+
+// ---- special moves ------------------------------------------------------
+function doJuke(e) {
+  if (!e || e.moveCd > 0) return;
+  e.moveCd = 0.7;
+  e.animJuke = 0.45;
+  // burst sideways relative to facing, away from the nearest defender
+  let sx = e.vel.z, sz = -e.vel.x;
+  let near = null, nd = 1e9;
+  for (const k in ents) {
+    if (k.indexOf('d_') !== 0) continue;
+    const d = dist2d(ents[k].pos, e.pos);
+    if (d < nd) { nd = d; near = ents[k]; }
+  }
+  if (near) {
+    const away = { x: e.pos.x - near.pos.x, z: e.pos.z - near.pos.z };
+    const dot = away.x * sx + away.z * sz;
+    if (dot < 0) { sx = -sx; sz = -sz; }
+  }
+  const l = Math.hypot(sx, sz) || 1;
+  e.vel.x += sx / l * 7.5;
+  e.vel.z += sz / l * 7.5;
+  say2('JUKE');
+}
+function doSpin(e) {
+  if (!e || e.moveCd > 0) return;
+  e.moveCd = 0.9;
+  e.animSpin = 0.55;
+  e.spinFrom = e.facing;
+  e.vel.x *= 1.25; e.vel.z *= 1.25;
+  say2('SPIN');
+}
+function doDive(e) {
+  if (!e || e.moveCd > 0) return;
+  e.moveCd = 1.1;
+  e.animDive = 0.6;
+  const c = findCarrier();
+  if (c) {
+    const dx = c.pos.x - e.pos.x, dz = c.pos.z - e.pos.z;
+    const l = Math.hypot(dx, dz) || 1;
+    e.vel.x = dx / l * 12;
+    e.vel.z = dz / l * 12;
+  }
+}
+function say2(t) { /* silent, visual only */ }
 
 // trigger helpers used by the play logic
 function playThrow(e) { if (e) e.animThrow = 1; }
@@ -746,6 +913,26 @@ function stepBall(dt) {
     b.pos.addScaledVector(b.vel, dt);
     if (b.pos.y <= 0.22) { b.pos.y = 0.22; b.vel.y *= -0.4; b.vel.x *= 0.7; b.vel.z *= 0.7; }
     ballMesh.position.copy(b.pos);
+    if (b.pos.y < 1.0) {
+      for (const k in ents) {
+        const e = ents[k];
+        if (e.downT > 0) continue;
+        if (dist2d(e.pos, b.pos) < 1.25) {
+          e.hasBall = true;
+          b.mode = 'held';
+          S.carrierKey = k;
+          playCatch(e);
+          if (k.indexOf('d_') === 0) {
+            callout('RECOVERED BY DEFENSE', '#8fbaff');
+            endPlay(e.pos.z, true);
+          } else {
+            callout('RECOVERED', '#7ff0a8');
+          }
+          S.fumbleLive = false;
+          break;
+        }
+      }
+    }
   }
 }
 
@@ -871,7 +1058,14 @@ function humanMoves(e, dt) {
 
 function ctrlDefender() {
   if (S.poss === 'me') return null;
-  return ents.d_db1 || ents.d_rush || null;
+  const car = findCarrier();
+  if (!car) return ents.d_rush || ents.d_db1 || null;
+  let best = null, nd = 1e9;
+  for (const k of ['d_db1', 'd_db2', 'd_rush']) {
+    const d = dist2d(ents[k].pos, car.pos);
+    if (d < nd) { nd = d; best = ents[k]; }
+  }
+  return best;
 }
 
 function tick(dt) {
@@ -906,7 +1100,23 @@ function tick(dt) {
     if (car && car.key.indexOf('o_') === 0) {
       for (const k in ents) {
         if (k.indexOf('d_') !== 0) continue;
-        if (dist2d(ents[k].pos, car.pos) < 1.3) { playDown(car); playDown(ents[k]); endPlay(car.pos.z, false); break; }
+        const dfe = ents[k];
+        if (dist2d(dfe.pos, car.pos) < 1.35) {
+          playDown(car); playDown(dfe);
+          if (dfe.animDive > 0 && Math.random() < 0.25) {
+            // FUMBLE: ball comes loose, anyone can land on it
+            car.hasBall = false;
+            S.ball.mode = 'loose';
+            S.ball.pos.set(car.pos.x, 1.0, car.pos.z);
+            S.ball.vel.set((Math.random() - 0.5) * 6, 3, (Math.random() - 0.5) * 6);
+            S.carrierKey = null;
+            callout('FUMBLE', '#ffd21e');
+            S.fumbleLive = true;
+          } else {
+            endPlay(car.pos.z, false);
+          }
+          break;
+        }
       }
       if (S.phase === 'live' && car.pos.z >= Z1 - 0.3) endPlay(Z1, false);
     }
@@ -1092,6 +1302,18 @@ function bindBtn(node, down, up) {
 }
 el('btnB').addEventListener('touchstart', function(e){ input.sprint = true; e.preventDefault(); }, { passive: false });
 el('btnB').addEventListener('touchend', function(e){ input.sprint = false; e.preventDefault(); }, { passive: false });
+el('btnB').addEventListener('mousedown', function(){ input.sprint = true; });
+el('btnB').addEventListener('mouseup', function(){ input.sprint = false; });
+function jukePress() {
+  if (S.phase !== 'live' || S.poss !== 'me') return;
+  const car = findCarrier();
+  if (!car) return;
+  if (S.throwTarget) { doSpin(car); netEvent('spin'); }
+  else { doJuke(car); netEvent('juke'); }
+}
+el('btnD').addEventListener('touchstart', function(e){ el('btnD').classList.add('down'); jukePress(); e.preventDefault(); }, { passive: false });
+el('btnD').addEventListener('touchend', function(e){ el('btnD').classList.remove('down'); e.preventDefault(); }, { passive: false });
+el('btnD').addEventListener('click', function(){ jukePress(); });
 
 function actPress() {
   if (S.phase === 'pre' && S.poss === 'me') { snapBall(); netEvent('snap'); return; }
@@ -1101,9 +1323,8 @@ function actPress() {
     return;
   }
   if (S.phase === 'live' && S.poss !== 'me') {
-    // dive at the carrier
-    const d = ctrlDefender();
-    if (d) { d.vel.x *= 1.9; d.vel.z *= 1.9; }
+    doDive(ctrlDefender());
+    netEvent('dive');
   }
 }
 let actTouchAt = 0;
@@ -1174,6 +1395,8 @@ function hostGame() {
     conn.on('open', function(){
       netState('connected');
       startGame('me');
+      netSend({ t: 'start' });
+      setTimeout(function(){ netSend({ t: 'start' }); }, 600);
     });
   });
   peer.on('error', function(){
@@ -1196,6 +1419,8 @@ function joinGame(code) {
     conn.on('open', function(){
       NET.ok = true; NET.room = code;
       netState('connected');
+      startGame('me');
+      NET.readonly = true;
     });
     setTimeout(function(){
       if (!NET.ok && !S.running) { netState('no room found'); showScreen('menu'); }
@@ -1317,11 +1542,26 @@ function drainRemote() {
     const m = NET.queue.shift();
     if (m.kind === 'snap' && S.phase === 'pre') snapBall();
     if (m.kind === 'throw' && S.ball.mode === 'held') throwTo(m.key);
+    if (m.kind === 'spin' && S.ball.mode === 'held') { const c = findCarrier(); if (c && c.key.indexOf('o_') === 0) doSpin(c); }
+    if (m.kind === 'juke' && S.ball.mode === 'held') { const c = findCarrier(); if (c && c.key.indexOf('o_') === 0) doJuke(c); }
+    if (m.kind === 'dive') doDive(ctrlDefender());
     if (m.kind === 'rematch') startGame('me');
   }
 }
 
 // ---------------------------------------------------------------- menu wiring
+for (const q of ['low', 'med', 'high']) {
+  const b = document.createElement('div');
+  b.className = 'qbtn';
+  b.id = 'q' + q;
+  b.textContent = q.toUpperCase();
+  if (q === quality) b.classList.add('on');
+  b.addEventListener('click', function(){
+    applyQuality(q);
+    for (const qq of ['low', 'med', 'high']) el('q' + qq).classList.toggle('on', qq === q);
+  });
+  document.getElementById('qualRow').appendChild(b);
+}
 el('bHost').addEventListener('click', hostGame);
 el('bPractice').addEventListener('click', function(){
   S.practice = true; NET.host = true; NET.readonly = false;
@@ -1346,7 +1586,7 @@ el('bMenu').addEventListener('click', function(){
 connectReady();
 setHud();
 window.GRID = { S: S, ents: ents, input: input, tick: tick, snap: snapBall, throwTo: throwTo,
-  start: startGame, NET: NET, ask: snapEnts };
+  start: startGame, NET: NET, ask: snapEnts, doDive: doDive, doJuke: doJuke, doSpin: doSpin };
 
 </script>
 </body>
