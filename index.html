@@ -753,6 +753,30 @@ function spawnEnts() {
 }
 
 // line of scrimmage + yellow first down line
+// route preview: the concept drawn on the turf, so you can see what you called
+const routeGroup = new THREE.Group();
+scene.add(routeGroup);
+const routeMat = new THREE.LineBasicMaterial({ color: 0xffd34d, transparent: true, opacity: 0.85 });
+const routeMatHot = new THREE.LineBasicMaterial({ color: 0x7fe7ff, transparent: true, opacity: 0.95 });
+function drawRoutes() {
+  while (routeGroup.children.length) {
+    const c = routeGroup.children.pop();
+    if (c.geometry) c.geometry.dispose();
+    routeGroup.remove(c);
+  }
+  if (S.phase !== 'pre' || !S.previewRoutes) return;
+  for (const k in ents) {
+    const e = ents[k];
+    if (k.indexOf('o_') !== 0 || !e.route || !e.route.length) continue;
+    if (e.role === 'ol' || e.role === 'qb') continue;
+    const pts = [new THREE.Vector3(e.form ? e.form.x : e.pos.x, 0.12, e.form ? e.form.z : e.pos.z)];
+    for (const p of e.route) pts.push(new THREE.Vector3(p[0], 0.12, p[1]));
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const line = new THREE.Line(geo, k === 'o_wr1' ? routeMatHot : routeMat);
+    line.renderOrder = 7;
+    routeGroup.add(line);
+  }
+}
 const losLine = new THREE.Mesh(
   new THREE.PlaneGeometry(HW * 2 - 2, 0.34),
   new THREE.MeshBasicMaterial({ color: 0x0a1220, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false })
@@ -1386,6 +1410,8 @@ function resolveThrow() {
 }
 
 function breakHuddle() {
+  S.previewRoutes = false;
+  drawRoutes();
   for (const k in ents) {
     const e = ents[k];
     if (k.indexOf('o_') !== 0 || !e.form) continue;
@@ -1518,11 +1544,13 @@ function newPlay() {
   S.carrierKey = null;
   S.ctrl = null;
   S.clock = 40;
-  el('btnAct').textContent = S.poss === 'me' ? 'SNAP' : 'DEFEND';
+  el('btnAct').textContent = 'SNAP';
   el('btnAct').classList.add('off');
   el('btnC').classList.add('off');
   setHud();
   if (S.poss === 'me' && !S.playName) S.playName = PLAYBOOK.pass[0];
+  S.previewRoutes = true;
+  drawRoutes();
   renderPlays();
   netOnPre();
 }
@@ -1827,7 +1855,7 @@ function callPlay(cat, name) {
   S.playCat = cat;
   S.playName = name;
   // a called play is set before the snap, so re-dress the formation on the spot
-  if (S.phase === 'pre') { const l = S.los; spawnEnts(); S.los = l; }
+  if (S.phase === 'pre') { const l = S.los; spawnEnts(); S.los = l; drawRoutes(); }
   renderPlays();
 }
 function renderPlays() {
@@ -2006,7 +2034,7 @@ function releaseThrow() {
   say(grade, a <= 0.07 ? '#7ff0a8' : '#ffb27a');
 }
 function actPress() {
-  if (S.phase === 'pre' && S.poss === 'me') { snapBall(); netEvent('snap'); return; }
+  if (S.phase === 'pre') { snapBall(); netEvent('snap'); return; }
   if (S.phase === 'live' && S.poss === 'me' && S.ball.mode === 'held' && S.playCat !== 'run') {
     if (!S.throwTarget) { S.throwTarget = true; el('btnAct').textContent = 'HOLD'; return; }
     S.charging = true; S.power = 0; el('pow').classList.add('on');
@@ -2174,7 +2202,7 @@ function applyState(m) {
   S.ball.pos.set(m.b.p[0], m.b.p[1], m.b.p[2]);
   ballMesh.position.copy(S.ball.pos);
   setHud();
-  el('btnAct').textContent = S.poss === 'me' ? (S.phase === 'pre' ? 'SNAP' : 'PASS') : 'DEFEND';
+  el('btnAct').textContent = S.phase === 'pre' ? 'SNAP' : (S.poss === 'me' ? (S.playCat === 'run' ? 'RUN' : 'PASS') : 'DEFEND');
 }
 
 let netAcc = 0;
@@ -2282,7 +2310,7 @@ setHud();
 window.GRID = { S: S, ents: ents, input: input, tick: tick, snap: snapBall, throwTo: throwTo,
   start: startGame, NET: NET, ask: snapEnts, doDive: doDive, doJuke: doJuke, doSpin: doSpin,
   doHurdle: doHurdle, doCelebrate: doCelebrate, animateEnt: animateEnt,
-  cam: cam, THREE: THREE, camera: cam };
+  cam: cam, THREE: THREE, camera: cam, sceneRef: scene, scene2: scene };
 
 </script>
 </body>
