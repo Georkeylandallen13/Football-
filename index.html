@@ -67,18 +67,20 @@
     border:2px solid rgba(255,255,255,.22);background:rgba(16,22,31,.74);backdrop-filter:blur(4px)}
   .btn.down{transform:scale(.94);background:rgba(255,255,255,.18)}
   .btn.off{opacity:.35}
-  #btnAct{right:calc(env(safe-area-inset-right) + 20px);bottom:calc(env(safe-area-inset-bottom) + 34px);
-    width:92px;height:92px;font-size:14px;
+  #btnAct{right:calc(env(safe-area-inset-right) + 16px);bottom:calc(env(safe-area-inset-bottom) + 20px);
+    width:92px;height:92px;font-size:14px;color:#fff;font-weight:800;
+    letter-spacing:.08em;text-shadow:0 1px 3px rgba(0,0,0,.55);
     background:radial-gradient(circle at 50% 35%,#ff8a3c,#cf5a14 78%);
     border-color:rgba(255,205,150,.55);
     box-shadow:0 8px 22px rgba(207,90,20,.42),inset 0 1px 0 rgba(255,255,255,.35)}
-  #btnB{right:calc(env(safe-area-inset-right) + 132px);bottom:calc(env(safe-area-inset-bottom) + 92px);
+  #btnB{right:calc(env(safe-area-inset-right) + 116px);bottom:calc(env(safe-area-inset-bottom) + 90px);
     width:60px;height:60px;font-size:11px}
-  #btnC{right:calc(env(safe-area-inset-right) + 26px);bottom:calc(env(safe-area-inset-bottom) + 158px);
+  #btnC{right:calc(env(safe-area-inset-right) + 116px);bottom:calc(env(safe-area-inset-bottom) + 158px);
     width:60px;height:60px;font-size:11px}
-
-  #btnD{right:calc(env(safe-area-inset-right) + 140px);bottom:calc(env(safe-area-inset-bottom) + 22px);
+  #btnD{right:calc(env(safe-area-inset-right) + 16px);bottom:calc(env(safe-area-inset-bottom) + 120px);
     width:60px;height:60px;font-size:11px}
+  #btnE{right:calc(env(safe-area-inset-right) + 116px);bottom:calc(env(safe-area-inset-bottom) + 20px);
+    width:62px;height:62px;font-size:10px}
 
   #pad{position:fixed;right:calc(env(safe-area-inset-right) + 4px);
     bottom:calc(env(safe-area-inset-bottom) + 4px);width:222px;height:180px;z-index:14;
@@ -142,6 +144,7 @@
 <div class="btn" id="btnAct">SNAP</div>
 <div class="btn" id="btnB">SPRINT</div>
 <div class="btn" id="btnD">JUKE</div>
+<div class="btn" id="btnE">HURDLE</div>
 <div class="btn" id="btnC" style="display:none">PLAY</div>
 <div class="tgt" id="t1">1</div>
 <div class="tgt" id="t2">2</div>
@@ -425,112 +428,185 @@ function numTex(n, color, accent) {
 }
 
 // joint rig: pelvis, spine, neck, shoulders, elbows, hips, knees, ankles
-function makePlayer(color, accent, number) {
+function makePlayer(color, accent, number, build) {
+  build = build || 'std';
   const g = new THREE.Group();
-  const skin = new THREE.MeshStandardMaterial({ color: 0x7d5440, roughness: 0.82 });
-  const jersey = new THREE.MeshStandardMaterial({ color: color, roughness: 0.74 });
-  const numMat = new THREE.MeshStandardMaterial({ map: numTex(number || 12, color, accent), roughness: 0.74 });
-  const pant = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.8 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x14171d, roughness: 0.55 });
-  const gear = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.5, metalness: 0.3 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0x8a5c42, roughness: 0.72 });
+  const jersey = new THREE.MeshStandardMaterial({ color: color, roughness: 0.86, metalness: 0.02 });
+  const numMat = new THREE.MeshStandardMaterial({ map: numTex(number || 12, color, accent), roughness: 0.86 });
+  const pant = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.78 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x11141a, roughness: 0.45 });
+  const gear = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.42, metalness: 0.35 });
+  const shell = new THREE.MeshStandardMaterial({ color: color, roughness: 0.28, metalness: 0.12 });
+  const padM = new THREE.MeshStandardMaterial({ color: 0x1d222a, roughness: 0.55 });
+
+  // body build profile: wide linemen, lean receivers
+  const P = build === 'wr' ? { w: 0.86, d: 0.88, chest: 0.30, arm: 0.88, leg: 0.92 }
+    : build === 'ol' ? { w: 1.22, d: 1.18, chest: 0.40, arm: 1.14, leg: 1.10 }
+    : { w: 1.0, d: 1.0, chest: 0.34, arm: 1.0, leg: 1.0 };
 
   const trunk = new THREE.Group();
   trunk.position.y = 1.16;
   g.add(trunk);
 
-  // pelvis
-  const hips = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.34, 0.42), pant);
-  hips.position.y = -0.06; hips.castShadow = true; trunk.add(hips);
+  // pelvis: rounded, tapered, shorts cover the top of the thigh
+  const hips = new THREE.Mesh(new THREE.CylinderGeometry(0.30 * P.w, 0.27 * P.w, 0.30, 14), pant);
+  hips.scale.z = 0.78 * P.d; hips.position.y = -0.06; hips.castShadow = true; trunk.add(hips);
+  // hip pads
+  for (const sd of [-1, 1]) {
+    const hp = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), padM);
+    hp.scale.set(1, 1.1, 0.8);
+    hp.position.set(sd * 0.24 * P.w, -0.05, -0.02);
+    trunk.add(hp);
+  }
 
-  // spine + chest, tapered by scaling a box stack
   const spine = new THREE.Group();
   spine.position.y = 0.1;
   trunk.add(spine);
-  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.62, 0.46), jersey);
-  chest.position.y = 0.34; chest.castShadow = true; spine.add(chest);
-  const chestTop = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.26, 0.5), jersey);
-  chestTop.position.y = 0.66; chestTop.castShadow = true; spine.add(chestTop);
-  // shoulder pads, rounded caps
-  for (const sd of [-1, 1]) {
-    const pad = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), jersey);
-    pad.scale.set(1, 0.72, 1.1);
-    pad.position.set(sd * 0.5, 0.7, 0);
-    pad.castShadow = true; spine.add(pad);
-  }
-  // number plate on the chest
-  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.4), numMat);
-  plate.position.set(0, 0.4, 0.235); spine.add(plate);
-  const backPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.44), numMat);
-  backPlate.position.set(0, 0.44, -0.235); backPlate.rotation.y = Math.PI; spine.add(backPlate);
 
-  // neck + head
+  // torso: tapered barrel, wide at the shoulders, narrow at the waist
+  const belly = new THREE.Mesh(new THREE.CylinderGeometry(P.chest * P.w, 0.26 * P.w, 0.46, 16), jersey);
+  belly.scale.z = 0.74 * P.d; belly.position.y = 0.24; belly.castShadow = true; spine.add(belly);
+  const chest = new THREE.Mesh(new THREE.CylinderGeometry(P.chest * 1.10 * P.w, P.chest * P.w, 0.34, 16), jersey);
+  chest.scale.z = 0.78 * P.d; chest.position.y = 0.60; chest.castShadow = true; spine.add(chest);
+
+  // shoulder pad shell: hard arch over the top, the widest thing on him
+  const shelf = new THREE.Mesh(new THREE.CylinderGeometry(P.chest * 1.30 * P.w, P.chest * 1.18 * P.w, 0.20, 16), shell);
+  shelf.scale.z = 0.80 * P.d; shelf.position.y = 0.77; shelf.castShadow = true; spine.add(shelf);
+  for (const sd of [-1, 1]) {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.235 * P.w, 12, 10), shell);
+    cap.scale.set(1.05, 0.78, 1.05);
+    cap.position.set(sd * 0.50 * P.w, 0.74, 0);
+    cap.castShadow = true; spine.add(cap);
+    // jersey sleeve cuff over the deltoid
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.135, 0.16, 10), jersey);
+    cuff.position.set(sd * 0.52 * P.w, 0.52, 0);
+    spine.add(cuff);
+  }
+  // number plates, front and back
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.44), numMat);
+  plate.position.set(0, 0.42, 0.245 * P.d); spine.add(plate);
+  const backPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.48), numMat);
+  backPlate.position.set(0, 0.48, -0.245 * P.d); backPlate.rotation.y = Math.PI; spine.add(backPlate);
+
+  // neck: short thick roll, then the head
   const neckG = new THREE.Group();
-  neckG.position.y = 0.8;
+  neckG.position.y = 0.88;
   spine.add(neckG);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.12, 8), skin);
-  neck.position.y = 0.04; neckG.add(neck);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), skin);
-  head.position.y = 0.19; head.scale.set(0.92, 1.05, 1); head.castShadow = true; neckG.add(head);
-  // helmet
-  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.235, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.66), jersey);
-  helm.position.y = 0.21; helm.scale.set(1, 1.02, 1.04); helm.castShadow = true; neckG.add(helm);
-  // facemask bars
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.135, 0.12, 10), skin);
+  neck.position.y = 0.02; neckG.add(neck);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.195, 14, 12), skin);
+  head.position.y = 0.18; head.scale.set(0.92, 1.04, 0.98); head.castShadow = true; neckG.add(head);
+
+  // helmet: crown, jaw guard, ear holes, chin strap, curved facemask
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(0.245, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), shell);
+  helm.position.y = 0.20; helm.scale.set(1, 1.06, 1.08); helm.castShadow = true; neckG.add(helm);
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.215, 16, 12, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.26), shell);
+  jaw.position.set(0, 0.20, 0.01); jaw.scale.set(0.97, 1.0, 1.06); neckG.add(jaw);
+  // ear holes
+  for (const sd of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.02, 10), dark);
+    ear.rotation.z = Math.PI / 2;
+    ear.position.set(sd * 0.235, 0.17, 0.01);
+    neckG.add(ear);
+  }
+  // curved facemask: torus arcs read as bars far better than straight tubes
   const fm = new THREE.Group();
-  fm.position.set(0, 0.15, 0.16);
+  fm.position.set(0, 0.13, 0.02);
   neckG.add(fm);
+  const barM = new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.35, metalness: 0.5 });
   for (let i = 0; i < 4; i++) {
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.3, 6), gear);
-    bar.rotation.z = Math.PI / 2;
-    bar.position.set(0, -i * 0.06, 0.09 + i * 0.014);
-    fm.add(bar);
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.185 - i * 0.012, 0.019, 6, 12, Math.PI * 0.92), barM);
+    arc.rotation.x = Math.PI / 2;
+    arc.rotation.z = Math.PI * 0.04;
+    arc.position.set(0, 0.03 - i * 0.058, 0.055);
+    fm.add(arc);
   }
   for (const sd of [-1, 1]) {
-    const side = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 6), gear);
-    side.rotation.x = Math.PI / 2;
-    side.position.set(sd * 0.145, -0.09, 0.1);
-    fm.add(side);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.24, 6), barM);
+    stem.rotation.x = Math.PI / 2.1;
+    stem.position.set(sd * 0.155, -0.04, 0.13);
+    fm.add(stem);
   }
-  const barV = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.26, 6), gear);
-  barV.position.set(0, -0.09, 0.19);
-  fm.add(barV);
+  const chin = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.014, 5, 10, Math.PI * 0.8), barM);
+  chin.position.set(0, -0.09, 0.05); chin.rotation.x = Math.PI / 2.3;
+  fm.add(chin);
 
   const arms = [], elbows = [];
   for (const sd of [-1, 1]) {
     const sh = new THREE.Group();
-    sh.position.set(sd * 0.52, 0.66, 0);
+    sh.position.set(sd * 0.52 * P.w, 0.66, 0);
     spine.add(sh);
-    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.5, 0.17), skin);
+    // deltoid then a tapered upper arm
+    const delt = new THREE.Mesh(new THREE.SphereGeometry(0.105 * P.arm, 10, 8), skin);
+    delt.scale.set(1, 0.95, 1); delt.position.y = -0.03; sh.add(delt);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.093 * P.arm, 0.072 * P.arm, 0.44, 10), skin);
     upper.position.y = -0.25; upper.castShadow = true; sh.add(upper);
+    // elbow pad
+    const ep = new THREE.Mesh(new THREE.SphereGeometry(0.075 * P.arm, 8, 6), padM);
+    ep.position.y = -0.47; sh.add(ep);
+
     const el = new THREE.Group();
     el.position.y = -0.5;
     sh.add(el);
-    const fore = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.44, 0.145), skin);
-    fore.position.y = -0.22; fore.castShadow = true; el.add(fore);
-    const glove = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.17, 0.13), gear);
-    glove.position.y = -0.46; el.add(glove);
+    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.070 * P.arm, 0.055 * P.arm, 0.40, 10), skin);
+    fore.position.y = -0.21; fore.castShadow = true; el.add(fore);
+    // wrist band then a gloved hand with fingers
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.062 * P.arm, 0.062 * P.arm, 0.06, 8), jersey);
+    band.position.y = -0.41; el.add(band);
+    const hand = new THREE.Group();
+    hand.position.y = -0.47;
+    el.add(hand);
+    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.115, 0.075), gear);
+    hand.add(palm);
+    for (let f = 0; f < 4; f++) {
+      const fing = new THREE.Mesh(new THREE.BoxGeometry(0.021, 0.075, 0.026), gear);
+      fing.position.set(-0.036 + f * 0.024, -0.088, 0.004);
+      hand.add(fing);
+    }
+    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.055, 0.028), gear);
+    thumb.position.set(sd * 0.058, -0.035, 0.012);
+    thumb.rotation.z = sd * 0.5;
+    hand.add(thumb);
     arms.push(sh); elbows.push(el);
   }
 
   const legs = [], knees = [], ankles = [];
   for (const sd of [-1, 1]) {
     const hip = new THREE.Group();
-    hip.position.set(sd * 0.19, -0.12, 0);
+    hip.position.set(sd * 0.195 * P.w, -0.12, 0);
     trunk.add(hip);
-    const thighM = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.5, 0.26), pant);
-    thighM.position.y = -0.25; thighM.castShadow = true; hip.add(thighM);
+    // thigh pad under the pant
+    const th = new THREE.Mesh(new THREE.CylinderGeometry(0.135 * P.leg, 0.105 * P.leg, 0.46, 10), pant);
+    th.position.y = -0.24; th.castShadow = true; hip.add(th);
+    const tpad = new THREE.Mesh(new THREE.SphereGeometry(0.10 * P.leg, 8, 6), padM);
+    tpad.scale.set(0.85, 1.3, 0.55); tpad.position.set(0, -0.20, 0.075);
+    hip.add(tpad);
     const kn = new THREE.Group();
     kn.position.y = -0.5;
     hip.add(kn);
-    const shinM = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.48, 0.22), pant);
+    const kneePad = new THREE.Mesh(new THREE.SphereGeometry(0.093 * P.leg, 8, 6), pant);
+    kneePad.scale.set(1, 0.85, 0.95); kn.add(kneePad);
+    const shinM = new THREE.Mesh(new THREE.CylinderGeometry(0.098 * P.leg, 0.062 * P.leg, 0.44, 10), pant);
     shinM.position.y = -0.24; shinM.castShadow = true; kn.add(shinM);
-    // sock band
-    const sock = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.1, 0.23), jersey);
-    sock.position.y = -0.42; kn.add(sock);
+    // sock
+    const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.075 * P.leg, 0.065 * P.leg, 0.16, 8), jersey);
+    sock.position.y = -0.38; kn.add(sock);
     const ak = new THREE.Group();
     ak.position.y = -0.48;
     kn.add(ak);
-    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.12, 0.36), dark);
-    shoe.position.set(0, -0.04, 0.07); shoe.castShadow = true; ak.add(shoe);
+    // cleat: upper, sole plate, studs
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.085, 0.28), dark);
+    shoe.position.set(0, -0.03, 0.055); shoe.castShadow = true; ak.add(shoe);
+    const toe = new THREE.Mesh(new THREE.SphereGeometry(0.068, 8, 6), dark);
+    toe.scale.set(1, 0.72, 1.2); toe.position.set(0, -0.035, 0.17); ak.add(toe);
+    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.022, 0.32), gear);
+    sole.position.set(0, -0.075, 0.06); ak.add(sole);
+    for (let s2 = 0; s2 < 4; s2++) {
+      const stud = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.026, 5), gear);
+      stud.position.set((s2 % 2 ? 0.04 : -0.04), -0.094, -0.03 + Math.floor(s2 / 2) * 0.16);
+      ak.add(stud);
+    }
     legs.push(hip); knees.push(kn); ankles.push(ak);
   }
 
@@ -548,13 +624,15 @@ function spawnEnts() {
   for (const k of Object.keys(ents)) { scene.remove(ents[k].group); delete ents[k]; }
   const mk = (key, team, role, x, z) => {
     const t = TEAM[team];
-    const made = makePlayer(t.jersey, t.accent, role === 'qb' ? 12 : role === 'wr' ? (key === 'o_wr1' ? 88 : 17) : role === 'db' ? 24 : 55);
+    const bld = role === 'wr' ? 'wr' : (role === 'rb' || role === 'ol') ? 'ol' : 'std';
+    const made = makePlayer(t.jersey, t.accent, role === 'qb' ? 12 : role === 'wr' ? (key === 'o_wr1' ? 88 : 17) : role === 'db' ? 24 : 55, bld);
     made.group.position.set(x, 0, z);
     scene.add(made.group);
     ents[key] = { key: key, team: team, role: role, group: made.group, rig: made, limbs: made,
       pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(),
       facing: 0, gait: 0, routeT: 0, route: null, hasBall: false,
-      moveCd: 0, animJuke: 0, animSpin: 0, animDive: 0, spinFrom: 0, downT: 0 };
+      moveCd: 0, animJuke: 0, animSpin: 0, animDive: 0, spinFrom: 0, downT: 0,
+      animHurdle: 0, animCelebrate: 0, animStiff: 0, jumpY: 0, jumpV: 0, getUpT: 0 };
   };
   mk('o_qb', S.poss, 'qb', 0, S.los - 4);
   mk('o_wr1', S.poss, 'wr', -15, S.los - 1);
@@ -748,6 +826,64 @@ function animateEnt(e, dt) {
     }
   }
 
+  // forward lean grows with speed, hips drop on every foot plant
+  const lean = 0.10 + 0.22 * Math.min(1, spd / 9);
+  R.spine.rotation.x += lean * 0.5;
+  R.trunk.rotation.x = lean * 0.3;
+  R.trunk.position.y -= Math.abs(Math.sin(ph)) * 0.045 * wRun;
+  // head stays level and looks where he is going, whatever the torso does
+  R.neck.rotation.x = -(R.spine.rotation.x + R.trunk.rotation.x) * 0.85;
+
+  // stiff arm: bar the nearest defender away while carrying
+  if (e.hasBall && !e.animDown) {
+    let near = null, nd = 99;
+    for (const kk in ents) {
+      if (kk === e.key || kk.indexOf(e.team === 'me' ? 'd_' : 'o_') !== 0) continue;
+      const dd = dist2d(ents[kk].pos, e.pos);
+      if (dd < nd) { nd = dd; near = ents[kk]; }
+    }
+    const want = (near && nd < 1.9) ? 1 : 0;
+    e.animStiff += (want - e.animStiff) * Math.min(1, dt * 10);
+  } else {
+    e.animStiff *= Math.max(0, 1 - dt * 8);
+  }
+  if (e.animStiff > 0.02) {
+    const w = e.animStiff * 0.9;
+    R.arms[0].rotation.x = THREE.MathUtils.lerp(R.arms[0].rotation.x, -1.25, w);
+    R.arms[0].rotation.z = THREE.MathUtils.lerp(R.arms[0].rotation.z, 0.55, w);
+    R.elbows[0].rotation.x = THREE.MathUtils.lerp(R.elbows[0].rotation.x, -0.12, w);
+    R.spine.rotation.y += 0.22 * w;
+  }
+
+  // hurdle / jump ball: real air time, legs tuck on the way up
+  if (e.animHurdle > 0) {
+    e.animHurdle -= dt;
+    const u = 1 - e.animHurdle / 0.85;
+    e.jumpY = Math.sin(Math.min(1, Math.max(0, u)) * Math.PI) * 0.62;
+    const tuck = Math.sin(Math.min(1, Math.max(0, u)) * Math.PI);
+    R.legs[0].rotation.x = THREE.MathUtils.lerp(R.legs[0].rotation.x, 1.15, tuck);
+    R.knees[0].rotation.x = THREE.MathUtils.lerp(R.knees[0].rotation.x, -1.5, tuck);
+    R.legs[1].rotation.x = THREE.MathUtils.lerp(R.legs[1].rotation.x, 0.45, tuck);
+    R.knees[1].rotation.x = THREE.MathUtils.lerp(R.knees[1].rotation.x, -0.9, tuck);
+    R.arms[0].rotation.x = THREE.MathUtils.lerp(R.arms[0].rotation.x, -2.2, tuck);
+    R.arms[1].rotation.x = THREE.MathUtils.lerp(R.arms[1].rotation.x, -2.2, tuck);
+    if (e.animHurdle <= 0) e.jumpY = 0;
+  }
+  e.group.position.y = e.jumpY;
+
+  // touchdown celebration: ball up, both arms out, slow spin
+  if (e.animCelebrate > 0) {
+    e.animCelebrate -= dt;
+    const u = 1 - e.animCelebrate / 1.9;
+    const swing = Math.sin(u * Math.PI * 2.2);
+    R.arms[0].rotation.x = -2.5 + swing * 0.35;
+    R.arms[1].rotation.x = -2.5 - swing * 0.35;
+    R.arms[0].rotation.z = 0.5; R.arms[1].rotation.z = -0.5;
+    R.trunk.rotation.y = u * Math.PI * 2;
+    R.trunk.position.y = 1.16 + Math.abs(Math.sin(u * Math.PI * 3)) * 0.12;
+    e.group.rotation.y = e.facing + u * Math.PI * 2;
+  }
+
   // juke lean, spin rotation, dive pitch
   if (e.animJuke > 0) {
     e.animJuke -= dt;
@@ -766,13 +902,31 @@ function animateEnt(e, dt) {
     R.arms[0].rotation.x = -1.9; R.arms[1].rotation.x = -1.9;
     if (e.animDive <= 0) { e.downT = 0.8; }
   }
-  // tackled: on the turf, then get up
+  // tackled: drop, slide on the turf, roll, then push back up
   if (e.downT > 0) {
     e.downT -= dt;
-    R.trunk.position.y = 0.55;
-    R.spine.rotation.x = 1.2;
-    R.legs[0].rotation.x = 0.9; R.legs[1].rotation.x = 0.4;
-    if (e.downT <= 0) R.trunk.position.y = 1.16;
+    const u = clamp(1 - e.downT / 1.1, 0, 1);
+    const fall = Math.min(1, u * 3.2);           // fast drop
+    const slide = Math.max(0, 1 - Math.abs(u - 0.42) * 3.4);
+    R.trunk.position.y = 1.16 - fall * 0.86;
+    R.spine.rotation.x = fall * 1.32;
+    R.trunk.rotation.x = fall * 0.22;
+    R.legs[0].rotation.x = fall * (0.95 + slide * 0.35);
+    R.legs[1].rotation.x = fall * 0.40;
+    R.knees[0].rotation.x = -fall * 0.55;
+    R.arms[0].rotation.x = -fall * 0.9;
+    R.arms[1].rotation.x = -fall * 0.45;
+    if (e.downT <= 0) { e.getUpT = 0.55; }
+  }
+  // getting back up: knees under him, then he stands
+  if (e.getUpT > 0) {
+    e.getUpT -= dt;
+    const u = 1 - clamp(e.getUpT / 0.55, 0, 1);
+    R.trunk.position.y = 1.16 - 0.55 * (1 - u);
+    R.spine.rotation.x = 1.1 * (1 - u);
+    R.legs[0].rotation.x = 0.85 * (1 - u);
+    R.knees[0].rotation.x = -1.1 * (1 - u);
+    if (e.getUpT <= 0) { R.trunk.position.y = 1.16; R.spine.rotation.x = 0; }
   }
 
   // ball in hand position
@@ -823,6 +977,23 @@ function doDive(e) {
     e.vel.x = dx / l * 12;
     e.vel.z = dz / l * 12;
   }
+}
+function hurdlePress() {
+  if (S.phase !== 'live') return;
+  const car = findCarrier();
+  if (car) doHurdle(car);
+}
+function doHurdle(e) {
+  if (!e) return;
+  if (e.animHurdle > 0 || e.jumpY > 0) return;
+  e.animHurdle = 0.85;
+  // spring forward as he leaves the ground
+  const s2 = Math.hypot(e.vel.x, e.vel.z) || 0;
+  if (s2 > 0.2) { e.vel.x *= 1.18; e.vel.z *= 1.18; }
+}
+function doCelebrate(e) {
+  if (!e) return;
+  e.animCelebrate = 1.9;
 }
 function say2(t) { /* silent, visual only */ }
 
@@ -1001,6 +1172,11 @@ function afterPlay() {
 function touchdown() {
   S.score[S.poss] += 7;
   setHud();
+  try {
+    const scor = findCarrier() || ents.o_wr1;
+    if (scor) doCelebrate(scor);
+  } catch (err) {}
+  if (typeof netSend === 'function') netSend({ t: 'ev', kind: 'td', score: S.score });
   say('TOUCHDOWN', S.poss === 'me' ? '#ffb27a' : '#8fbaff');
   S.phase = 'dead';
   if (S.score.me >= 21 || S.score.opp >= 21) { setTimeout(endGame, 1400); return; }
@@ -1314,6 +1490,9 @@ function jukePress() {
 el('btnD').addEventListener('touchstart', function(e){ el('btnD').classList.add('down'); jukePress(); e.preventDefault(); }, { passive: false });
 el('btnD').addEventListener('touchend', function(e){ el('btnD').classList.remove('down'); e.preventDefault(); }, { passive: false });
 el('btnD').addEventListener('click', function(){ jukePress(); });
+el('btnE').addEventListener('touchstart', function(e){ el('btnE').classList.add('down'); hurdlePress(); e.preventDefault(); }, { passive: false });
+el('btnE').addEventListener('touchend', function(e){ el('btnE').classList.remove('down'); e.preventDefault(); }, { passive: false });
+el('btnE').addEventListener('click', function(){ hurdlePress(); });
 
 function actPress() {
   if (S.phase === 'pre' && S.poss === 'me') { snapBall(); netEvent('snap'); return; }
@@ -1545,6 +1724,8 @@ function drainRemote() {
     if (m.kind === 'spin' && S.ball.mode === 'held') { const c = findCarrier(); if (c && c.key.indexOf('o_') === 0) doSpin(c); }
     if (m.kind === 'juke' && S.ball.mode === 'held') { const c = findCarrier(); if (c && c.key.indexOf('o_') === 0) doJuke(c); }
     if (m.kind === 'dive') doDive(ctrlDefender());
+    if (m.kind === 'hurdle' && S.ball.mode === 'held') { const c = findCarrier(); if (c) doHurdle(c); }
+    if (m.kind === 'td' && m.score) { S.score = m.score; setHud(); }
     if (m.kind === 'rematch') startGame('me');
   }
 }
@@ -1586,7 +1767,8 @@ el('bMenu').addEventListener('click', function(){
 connectReady();
 setHud();
 window.GRID = { S: S, ents: ents, input: input, tick: tick, snap: snapBall, throwTo: throwTo,
-  start: startGame, NET: NET, ask: snapEnts, doDive: doDive, doJuke: doJuke, doSpin: doSpin };
+  start: startGame, NET: NET, ask: snapEnts, doDive: doDive, doJuke: doJuke, doSpin: doSpin,
+  doHurdle: doHurdle, doCelebrate: doCelebrate, animateEnt: animateEnt };
 
 </script>
 </body>
