@@ -675,13 +675,32 @@ function spawnEnts() {
       moveCd: 0, animJuke: 0, animSpin: 0, animDive: 0, spinFrom: 0, downT: 0,
       animHurdle: 0, animCelebrate: 0, animStiff: 0, jumpY: 0, jumpV: 0, getUpT: 0, build: bld };
   };
-  mk('o_qb', S.poss, 'qb', 0, S.los - 4);
-  mk('o_wr1', S.poss, 'wr', -15, S.los - 1);
-  mk('o_wr2', S.poss, 'wr', 15, S.los - 1);
+  // the huddle: eleven of them shoulder to shoulder, calling the play
+  const hz = S.los - 5.6, hr = 2.25;
+  const lineup = [
+    ['o_qb', 'qb', 0, 0.35],
+    ['o_ol1', 'ol', -1, -0.3], ['o_ol2', 'ol', -0.55, -0.75], ['o_ol3', 'ol', 0.1, -0.9],
+    ['o_ol4', 'ol', 0.75, -0.65], ['o_ol5', 'ol', 1.05, -0.1],
+    ['o_te', 'ol', -1.35, 0.55], ['o_rb', 'rb', 0.9, 1.05],
+    ['o_wr1', 'wr', -1.6, -0.85], ['o_wr2', 'wr', 1.7, 0.5], ['o_wr3', 'wr', -0.5, 1.35]
+  ];
+  for (const r of lineup) mk(r[0], S.poss, r[1], r[2] * hr, hz + r[3] * hr);
+  // where each man lines up once they break
+  const form = {
+    o_qb: [0, S.los - 2.3],
+    o_ol1: [-2.6, S.los - 0.65], o_ol2: [-1.3, S.los - 0.7], o_ol3: [0, S.los - 0.7],
+    o_ol4: [1.3, S.los - 0.7], o_ol5: [2.6, S.los - 0.65],
+    o_te: [4.3, S.los - 0.8], o_rb: [1.9, S.los - 3.7],
+    o_wr1: [-16, S.los - 0.9], o_wr2: [16, S.los - 0.9], o_wr3: [-9, S.los - 1.1]
+  };
+  for (const k in form) if (ents[k]) ents[k].form = { x: form[k][0], z: form[k][1] };
   const dt = S.poss === 'me' ? 'opp' : 'me';
-  mk('d_db1', dt, 'db', -15, S.los + 9);
-  mk('d_db2', dt, 'db', 15, S.los + 9);
-  mk('d_rush', dt, 'rush', 0, S.los + 6);
+  mk('d_db1', dt, 'db', -16, S.los + 8);
+  mk('d_db2', dt, 'db', 16, S.los + 8);
+  mk('d_db3', dt, 'db', -9, S.los + 6);
+  mk('d_rush', dt, 'rush', 0, S.los + 5);
+  S.ball.pos.set(0, 1.1, hz);
+  ballMesh.position.copy(S.ball.pos);
   // route tree: a real play has a name, a concept and cuts, not one straight line
   const PLAYS = [
     { n: 'SLANT AND GO', a: 'slant', b: 'streak' },
@@ -690,15 +709,29 @@ function spawnEnts() {
     { n: 'STREAK CROSS', a: 'streak', b: 'drag' },
     { n: 'POST CORNER', a: 'post', b: 'corner' }
   ];
+  // linemen and the tight end always have a job in front of them
+  const olBlock = function(k, dx) {
+    const e = ents[k];
+    if (!e) return;
+    e.route = [[e.form.x + dx, S.los + 1.2], [e.form.x + dx, S.los + 2.4]];
+    e.routeKind = 'block';
+  };
+  olBlock('o_ol1', -0.4); olBlock('o_ol2', -0.2); olBlock('o_ol3', 0);
+  olBlock('o_ol4', 0.2); olBlock('o_ol5', 0.4); olBlock('o_te', 0.3);
   if (S.playCat === 'run') {
-    // run call: both receivers turn into blockers, the quarterback carries it
+    // run call: the receivers crack down, the quarterback carries it
     ents.o_wr1.route = [[-12, S.los + 2], [-14, S.los + 5], [-15, S.los + 8]];
     ents.o_wr2.route = [[2, S.los + 2], [4, S.los + 5], [6, S.los + 8]];
-    ents.o_wr1.routeKind = 'block'; ents.o_wr2.routeKind = 'block';
+    ents.o_wr3.route = [[-6, S.los + 3], [-4, S.los + 6], [-2, S.los + 9]];
+    ents.o_rb.route = [[2.4, S.los - 2], [0.5, S.los + 1], [-1, S.los + 4]];
+    ents.o_wr1.routeKind = 'block'; ents.o_wr2.routeKind = 'block'; ents.o_wr3.routeKind = 'block';
   } else if (S.playCat === 'kick') {
-    ents.o_wr1.route = [[-9, S.los + 1], [-9, S.los + 1], [-9, S.los + 1]];
-    ents.o_wr2.route = [[9, S.los + 1], [9, S.los + 1], [9, S.los + 1]];
-    ents.o_wr1.routeKind = 'block'; ents.o_wr2.routeKind = 'block';
+    for (const k of ['o_wr1', 'o_wr2', 'o_wr3', 'o_rb']) {
+      const e = ents[k];
+      if (!e) continue;
+      e.route = [[e.form.x, S.los + 0.6], [e.form.x, S.los + 0.6]];
+      e.routeKind = 'block';
+    }
   } else {
     if (!S.playName || !PLAYS.find(function(p){ return p.n === S.playName; })) {
       S.playName = PLAYS[Math.floor(Math.random() * PLAYS.length)].n;
@@ -706,11 +739,17 @@ function spawnEnts() {
     const pl = PLAYS.find(function(p){ return p.n === S.playName; }) || PLAYS[0];
     ents.o_wr1.route = routeFor(pl.a, S.los, -1);
     ents.o_wr2.route = routeFor(pl.b, S.los, 1);
+    ents.o_wr3.route = routeFor('flat', S.los, -1);
+    ents.o_rb.route = routeFor('drag', S.los, 1);
     ents.o_wr1.routeKind = pl.a; ents.o_wr2.routeKind = pl.b;
   }
-  ents.o_wr1.routeT = 0; ents.o_wr2.routeT = 0;
+  for (const k in ents) {
+    if (k.indexOf('o_') !== 0) continue;
+    ents[k].routeT = 0; ents[k].routeDone = false;
+  }
   if (ents.d_db1) ents.d_db1.coverKey = 'o_wr1';
   if (ents.d_db2) ents.d_db2.coverKey = 'o_wr2';
+  if (ents.d_db3) ents.d_db3.coverKey = 'o_wr3';
 }
 
 // line of scrimmage + yellow first down line
@@ -1346,7 +1385,17 @@ function resolveThrow() {
   callout('CAUGHT', '#7ff0a8');
 }
 
+function breakHuddle() {
+  for (const k in ents) {
+    const e = ents[k];
+    if (k.indexOf('o_') !== 0 || !e.form) continue;
+    e.pos.x = e.form.x; e.pos.z = e.form.z;
+    e.vel.set(0, 0, 0);
+    e.group.position.set(e.pos.x, 0, e.pos.z);
+  }
+}
 function startKick(kind) {
+  breakHuddle();
   S.phase = 'kick';
   S.kickKind = kind;
   S.kickT = 0;
@@ -1391,6 +1440,7 @@ function resolveKick() {
 
 function snapBall() {
   snapAt = performance.now();
+  breakHuddle();
   if (S.playCat === 'kick' && S.poss === 'me') {
     startKick(S.playName === 'PUNT' ? 'punt' : 'fg');
     netEvent('snap');
@@ -1538,7 +1588,7 @@ function ctrlDefender() {
   const car = findCarrier();
   if (!car) return ents.d_rush || ents.d_db1 || null;
   let best = null, nd = 1e9;
-  for (const k of ['d_db1', 'd_db2', 'd_rush']) {
+  for (const k of ['d_db1', 'd_db2', 'd_db3', 'd_rush']) {
     const d = dist2d(ents[k].pos, car.pos);
     if (d < nd) { nd = d; best = ents[k]; }
   }
@@ -1655,7 +1705,7 @@ function aiQb(qb, dt) {
     stepEnt(qb, dt, 0, 0.2, false);
   }
   if (qb.think > 0.75) {
-    const opts = ['o_wr1', 'o_wr2'].map(function(k){
+    const opts = ['o_wr1', 'o_wr2', 'o_wr3', 'o_te', 'o_rb'].map(function(k){
       const w = ents[k];
       if (!w) return null;
       let nearest = 99;
@@ -1900,7 +1950,7 @@ function bestReceiver() {
   const qb = ents.o_qb;
   if (!qb) return 'o_wr1';
   let best = 'o_wr1', bd = 1e9;
-  for (const k of ['o_wr1', 'o_wr2']) {
+  for (const k of ['o_wr1', 'o_wr2', 'o_wr3', 'o_te', 'o_rb']) {
     const w = ents[k];
     if (!w) continue;
     // prefer the man who is open and downfield
@@ -1917,7 +1967,7 @@ function pickTargetByAim() {
   if (m < 0.35 || !ents.o_qb) return null;
   const ax = -input.x / m, az = -input.y / m;   // screen space to world
   let best = null, bd = 0.25;
-  for (const k of ['o_wr1', 'o_wr2']) {
+  for (const k of ['o_wr1', 'o_wr2', 'o_wr3', 'o_te', 'o_rb']) {
     const w = ents[k];
     if (!w) continue;
     const dx = w.pos.x - ents.o_qb.pos.x, dz = w.pos.z - ents.o_qb.pos.z;
