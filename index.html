@@ -82,6 +82,14 @@
   #btnE{right:calc(env(safe-area-inset-right) + 116px);bottom:calc(env(safe-area-inset-bottom) + 20px);
     width:62px;height:62px;font-size:10px}
 
+  #pow{position:fixed;left:50%;transform:translateX(-50%);
+    bottom:calc(env(safe-area-inset-bottom) + 150px);width:190px;height:11px;border-radius:6px;
+    background:rgba(7,11,17,.72);border:1px solid rgba(255,255,255,.16);z-index:15;
+    opacity:0;transition:opacity .12s;pointer-events:none;overflow:hidden}
+  #pow.on{opacity:1}
+  #powFill{display:block;height:100%;width:0%;border-radius:5px;
+    background:linear-gradient(90deg,#6fe39a,#ffd34d 62%,#ff6b4a)}
+
   #pad{position:fixed;right:calc(env(safe-area-inset-right) + 4px);
     bottom:calc(env(safe-area-inset-bottom) + 4px);width:222px;height:180px;z-index:14;
     border-radius:26px;background:rgba(7,11,17,.78);backdrop-filter:blur(6px);
@@ -145,6 +153,7 @@
 <div class="btn" id="btnB">SPRINT</div>
 <div class="btn" id="btnD">JUKE</div>
 <div class="btn" id="btnE">HURDLE</div>
+<div id="pow"><i id="powFill"></i></div>
 <div class="btn" id="btnC" style="display:none">PLAY</div>
 <div class="tgt" id="t1">1</div>
 <div class="tgt" id="t2">2</div>
@@ -203,6 +212,9 @@ const S = {
   ball: { mode: 'held', pos: new THREE.Vector3(), vel: new THREE.Vector3(),
           from: new THREE.Vector3(), to: new THREE.Vector3(), t: 0, dur: 0, h: 0, targetKey: null },
   ctrl: null,
+  power: 0,
+  charging: false,
+  playName: '',
   practice: true,
   running: false,
   msgT: 0,
@@ -632,7 +644,7 @@ function spawnEnts() {
       pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(),
       facing: 0, gait: 0, routeT: 0, route: null, hasBall: false,
       moveCd: 0, animJuke: 0, animSpin: 0, animDive: 0, spinFrom: 0, downT: 0,
-      animHurdle: 0, animCelebrate: 0, animStiff: 0, jumpY: 0, jumpV: 0, getUpT: 0 };
+      animHurdle: 0, animCelebrate: 0, animStiff: 0, jumpY: 0, jumpV: 0, getUpT: 0, build: bld };
   };
   mk('o_qb', S.poss, 'qb', 0, S.los - 4);
   mk('o_wr1', S.poss, 'wr', -15, S.los - 1);
@@ -641,8 +653,22 @@ function spawnEnts() {
   mk('d_db1', dt, 'db', -15, S.los + 9);
   mk('d_db2', dt, 'db', 15, S.los + 9);
   mk('d_rush', dt, 'rush', 0, S.los + 6);
-  ents.o_wr1.route = [[-15, S.los + 8], [-15, S.los + 17], [-8, S.los + 23]];
-  ents.o_wr2.route = [[15, S.los + 11], [7, S.los + 21], [0, S.los + 27]];
+  // route tree: a real play has a name, a concept and cuts, not one straight line
+  const PLAYS = [
+    { n: 'SLANT AND GO', a: 'slant', b: 'streak' },
+    { n: 'OUT AND POST', a: 'out', b: 'post' },
+    { n: 'CURL FLAT', a: 'curl', b: 'flat' },
+    { n: 'STREAK CROSS', a: 'streak', b: 'drag' },
+    { n: 'POST CORNER', a: 'post', b: 'corner' }
+  ];
+  if (!S.playName) S.playName = PLAYS[Math.floor(Math.random() * PLAYS.length)].n;
+  const pl = PLAYS.find(function(p){ return p.n === S.playName; }) || PLAYS[0];
+  ents.o_wr1.route = routeFor(pl.a, S.los, -1);
+  ents.o_wr2.route = routeFor(pl.b, S.los, 1);
+  ents.o_wr1.routeT = 0; ents.o_wr2.routeT = 0;
+  if (ents.d_db1) ents.d_db1.coverKey = 'o_wr1';
+  if (ents.d_db2) ents.d_db2.coverKey = 'o_wr2';
+  ents.o_wr1.routeKind = pl.a; ents.o_wr2.routeKind = pl.b;
 }
 
 // line of scrimmage + yellow first down line
@@ -721,13 +747,22 @@ function setHud() {
 
 function stepEnt(e, dt, dirX, dirZ, sprint) {
   if (e.moveCd > 0) e.moveCd -= dt;
-  const base = e.team === 'opp' || e.team === 'me' ? 7.6 : 7.6;
-  const sp = (sprint ? 10.4 : base);
+  const mass = e.build === 'ol' ? 0.82 : e.build === 'wr' ? 1.06 : 1.0;
+  const base = 7.4 * mass;
+  const sp = (sprint ? 10.6 * mass : base);
   const len = Math.hypot(dirX, dirZ);
   let tx = 0, tz = 0;
   if (len > 0.001) { tx = dirX / len * sp; tz = dirZ / len * sp; }
-  e.vel.x += (tx - e.vel.x) * Math.min(1, dt * 9);
-  e.vel.z += (tz - e.vel.z) * Math.min(1, dt * 9);
+  // real acceleration: he has to build up to top speed and harder to stop
+  const cur = Math.hypot(e.vel.x, e.vel.z);
+  const want = Math.hypot(tx, tz);
+  const accel = want > cur ? 26 : 34;
+  const dvx = tx - e.vel.x, dvz = tz - e.vel.z, dvl = Math.hypot(dvx, dvz);
+  if (dvl > 0.0001) {
+    const step2 = Math.min(dvl, accel * dt);
+    e.vel.x += dvx / dvl * step2;
+    e.vel.z += dvz / dvl * step2;
+  }
   e.pos.x = clamp(e.pos.x + e.vel.x * dt, -HW + 0.6, HW - 0.6);
   e.pos.z = clamp(e.pos.z + e.vel.z * dt, Z0 - 8, Z1 + 8);
   const speed = Math.hypot(e.vel.x, e.vel.z);
@@ -1002,27 +1037,99 @@ function playThrow(e) { if (e) e.animThrow = 1; }
 function playCatch(e) { if (e) e.animCatch = 1; }
 function playDown(e) { if (e) e.animDown = 1; }
 
+function routeFor(kind, los, side) {
+  const x = side * 15;
+  switch (kind) {
+    case 'slant':  return [[x * 0.9, los + 4], [side * 5, los + 10], [side * 1, los + 15]];
+    case 'out':    return [[x, los + 11], [side * 20, los + 13], [side * 24, los + 15]];
+    case 'post':   return [[x, los + 12], [side * 8, los + 26], [0, los + 36]];
+    case 'streak': return [[x, los + 14], [x * 0.96, los + 30], [x * 0.9, los + 46]];
+    case 'curl':   return [[x, los + 15], [x, los + 6], [x * 0.9, los + 2]];
+    case 'drag':   return [[x, los + 6], [side * 6, los + 7], [-side * 14, los + 9]];
+    case 'flat':   return [[x, los + 4], [side * 22, los + 3], [side * 25, los + 8]];
+    case 'corner': return [[x, los + 14], [side * 11, los + 27], [side * 6, los + 40]];
+    default:       return [[x, los + 12], [x, los + 24], [x * 0.9, los + 34]];
+  }
+}
+
+// run the called route, drifting away from whoever is covering you
 function runRoute(e, dt) {
-  if (!e.route || e.routeT >= e.route.length) { stepEnt(e, dt, 0, 0.5, false); return; }
+  if (!e.route || e.routeT >= e.route.length) { stepEnt(e, dt, 0, 0.6, false); return; }
   const p = e.route[e.routeT];
-  const tx = p[0] - e.pos.x, tz = p[1] - e.pos.z;
-  if (Math.hypot(tx, tz) < 1.3) { e.routeT++; return; }
-  stepEnt(e, dt, tx, tz, false);
+  let tx = p[0] - e.pos.x, tz = p[1] - e.pos.z;
+  // separation from a nearby cover man: the good receiver finds the soft spot
+  let near = null, nd = 99;
+  for (const k in ents) {
+    if (k.indexOf('d_') !== 0) continue;
+    const d = dist2d(ents[k].pos, e.pos);
+    if (d < nd) { nd = d; near = ents[k]; }
+  }
+  if (near && nd < 4.2) {
+    const ax = e.pos.x - near.pos.x, az = e.pos.z - near.pos.z;
+    const l = Math.hypot(ax, az) || 1;
+    tx += ax / l * (4.2 - nd) * 0.9;
+    tz += az / l * (4.2 - nd) * 0.9;
+  }
+  if (Math.hypot(tx, tz) < 1.3) {
+    e.routeT++;
+    if (e.routeT >= e.route.length) { e.routeDone = true; }
+    return;
+  }
+  const depth = p[1] - S.los;
+  stepEnt(e, dt, tx, tz, depth > 8 || nd < 3.2);
+}
+
+
+function leadPoint(t, speed) {
+  // where to run to cut a man off, not where he is now
+  const l = Math.hypot(t.vel.x, t.vel.z);
+  if (l < 0.4) return { x: t.pos.x, z: t.pos.z };
+  const d = dist2d(t.pos, { x: this.x, z: this.z });
+  const tt = Math.min(0.9, d / Math.max(speed, 4));
+  return { x: t.pos.x + t.vel.x * tt, z: t.pos.z + t.vel.z * tt };
+}
+
+function breakOnBall(e, dt) {
+  const b = S.ball;
+  const lp = { x: b.to.x, z: b.to.z };
+  const d = dist2d(e.pos, lp);
+  if (d < 7.5) {
+    // hands up, drive to the catch point
+    stepEnt(e, dt, lp.x - e.pos.x, lp.z - e.pos.z, true);
+    if (d < 2.4) { e.animCatch = Math.max(e.animCatch, 0.7); }
+    return true;
+  }
+  return false;
 }
 
 function aiDefender(e, dt, carrier) {
-  if (performance.now() - snapAt < 450 && !carrier) { stepEnt(e, dt, 0, 0.1, false); return; }
-  if (carrier) {
-    const d = dist2d(e.pos, carrier.pos);
-    stepEnt(e, dt, carrier.pos.x - e.pos.x, carrier.pos.z - e.pos.z, d > 6);
+  if (e.reactT > 0) {
+    // just conceded the catch: plant, find it, then drive
+    e.reactT -= dt;
+    stepEnt(e, dt, 0, 0, false);
     return;
   }
-  const wr = (e.key === 'd_db1' ? ents.o_wr1 : ents.o_wr2);
+  // ball in the air: everybody near it breaks on it
+  if (S.ball.mode === 'flight') {
+    if (breakOnBall(e, dt)) return;
+  }
+  if (carrier) {
+    // pursuit: aim ahead of the ball carrier, not at his back
+    const lp = leadPoint.call(e.pos, carrier, 8.6);
+    const d = dist2d(e.pos, carrier.pos);
+    stepEnt(e, dt, lp.x - e.pos.x, lp.z - e.pos.z, d > 3.5);
+    return;
+  }
+  if (performance.now() - snapAt < 400) { stepEnt(e, dt, 0, 0.15, false); return; }
+  const wr = ents[e.coverKey] || (e.key === 'd_db1' ? ents.o_wr1 : ents.o_wr2);
   if (!wr) { stepEnt(e, dt, 0, 0, false); return; }
-  const aimX = wr.pos.x * 0.7;
-  const aimZ = wr.pos.z + 4.5;
+  // man coverage: keep a cushion, stay on the upfield shoulder, then drive on the break
+  const cushion = wr.routeDone ? 1.2 : 3.4;
+  const aimX = wr.pos.x;
+  const aimZ = wr.pos.z + cushion;
   const dx = aimX - e.pos.x, dz = aimZ - e.pos.z;
-  stepEnt(e, dt, dx, dz, Math.hypot(dx, dz) > 5);
+  const dd = Math.hypot(dx, dz);
+  stepEnt(e, dt, dx, dz, dd > 3.0 || wr.routeDone);
 }
 
 let snapAt = 0;
@@ -1033,25 +1140,50 @@ function aiRusher(e, dt, carrier) {
   stepEnt(e, dt, tgt.pos.x - e.pos.x, tgt.pos.z - e.pos.z, dist2d(e.pos, tgt.pos) > 4);
 }
 
-function throwTo(targetKey) {
+function throwTo(targetKey, power) {
   const qb = ents.o_qb;
   const t = ents[targetKey];
   if (!t || !qb || S.ball.mode !== 'held') return;
   const from = new THREE.Vector3(qb.pos.x, 1.9, qb.pos.z);
   const d0 = Math.hypot(t.pos.x - qb.pos.x, t.pos.z - qb.pos.z);
   const dur = clamp(d0 / 26, 0.4, 1.7);
-  const lead = new THREE.Vector3(t.pos.x + t.vel.x * dur * 0.85, 1.4, t.pos.z + t.vel.z * dur * 0.85);
+  let lead = new THREE.Vector3(t.pos.x + t.vel.x * dur * 0.85, 1.4, t.pos.z + t.vel.z * dur * 0.85);
+
+  // power meter: under power the ball dies short, over power it sails long
+  let flight = d0;
+  if (typeof power === 'number') {
+    const want = 6 + power * 46;
+    flight = want;
+    const dirx = (lead.x - qb.pos.x), dirz = (lead.z - qb.pos.z);
+    const dl = Math.hypot(dirx, dirz) || 1;
+    if (Math.abs(want - d0) > 0.6) {
+      lead = new THREE.Vector3(qb.pos.x + dirx / dl * want, 1.4, qb.pos.z + dirz / dl * want);
+    }
+  }
+  // pressure on the throw: a hand in the face pulls it off line
+  let press = 0;
+  for (const k in ents) {
+    if (k.indexOf('d_') !== 0) continue;
+    if (dist2d(ents[k].pos, qb.pos) < 2.4) press += 1;
+  }
+  if (press > 0) {
+    const err = (Math.random() - 0.5) * 0.28 * press;
+    const perp = Math.atan2(lead.z - qb.pos.z, lead.x - qb.pos.x) + Math.PI / 2;
+    lead.x += Math.cos(perp) * err * flight;
+    lead.z += Math.sin(perp) * err * flight;
+  }
   S.ball.mode = 'flight';
   S.ball.from.copy(from);
   S.ball.to.copy(lead);
   S.ball.pos.copy(from);
   S.ball.t = 0;
-  S.ball.dur = dur;
-  S.ball.h = clamp(d0 * 0.3, 1.0, 7.0);
+  S.ball.dur = clamp(flight / 26, 0.4, 1.9);
+  S.ball.h = clamp(flight * 0.30, 1.0, 7.5);
   S.ball.targetKey = targetKey;
+  S.ball.spin = 0;
   qb.hasBall = false;
   playThrow(qb);
-  callout('BALL OUT', '#ffd07a');
+  callout(press > 0 ? 'UNDER PRESSURE' : 'BALL OUT', press > 0 ? '#ff9f6a' : '#ffd07a');
 }
 
 function findCarrier() {
@@ -1067,6 +1199,10 @@ function stepBall(dt) {
     b.pos.lerpVectors(b.from, b.to, u);
     b.pos.y = THREE.MathUtils.lerp(b.from.y, b.to.y, u) + Math.sin(u * Math.PI) * b.h;
     ballMesh.position.copy(b.pos);
+    // tight spiral: nose over nose, spin about the long axis
+    b.spin = (b.spin || 0) + dt * 26;
+    ballMesh.lookAt(b.to.x, b.pos.y, b.to.z);
+    ballMesh.rotateZ(b.spin);
     if (u >= 1) resolveThrow();
     return;
   }
@@ -1109,11 +1245,27 @@ function stepBall(dt) {
 
 function resolveThrow() {
   const b = S.ball;
-  let best = null, bestD = 1e9, isDef = false;
+  const cands = [];
   for (const k in ents) {
     const e = ents[k];
+    if (e.downT > 0) continue;
     const d = dist2d(e.pos, b.pos);
-    if (d < 1.95 && d < bestD) { bestD = d; best = e; isDef = k.indexOf('d_') === 0; }
+    if (d < 2.4) cands.push({ e: e, d: d, def: k.indexOf('d_') === 0 });
+  }
+  // whoever is closest, but a defender who is right there gets first claim
+  cands.sort(function(x, y){
+    const sx = x.d + (x.def ? -0.45 : 0);
+    const sy = y.d + (y.def ? -0.45 : 0);
+    return sx - sy;
+  });
+  let best = null, bestD = 1e9, isDef = false;
+  if (cands.length) {
+    const pick = cands[0];
+    // jump ball: the taller, better positioned man wins more of them
+    if (cands[1] && Math.abs(cands[0].d - cands[1].d) < 0.8 && Math.random() < 0.35) {
+      const two = cands[Math.random() < 0.5 ? 0 : 1];
+      best = two.e; isDef = two.def; bestD = two.d;
+    } else { best = pick.e; isDef = pick.def; bestD = pick.d; }
   }
   if (!best) {
     S.ball.mode = 'loose';
@@ -1132,6 +1284,13 @@ function resolveThrow() {
   }
   S.carrierKey = best.key;
   if (S.poss === 'me') S.ctrl = best.key;
+  // the defense has to transition from coverage to pursuit
+  for (const k in ents) {
+    if (k.indexOf('d_') !== 0) continue;
+    const dfe = ents[k];
+    const dd = dist2d(dfe.pos, best.pos);
+    if (dd < 6) dfe.reactT = 0.30 + Math.random() * 0.25;
+  }
   callout('CAUGHT', '#7ff0a8');
 }
 
@@ -1232,6 +1391,39 @@ function humanMoves(e, dt) {
   stepEnt(e, dt, input.x, -input.y, input.sprint);
 }
 
+// bodies are solid: nobody runs through anybody, blocks happen naturally
+function resolveCollisions() {
+  const list = [];
+  for (const k in ents) { const e = ents[k]; if (e.downT > 0 || e.getUpT > 0) continue; list.push(e); }
+  for (let i = 0; i < list.length; i++) {
+    for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j];
+      let dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+      let d = Math.hypot(dx, dz);
+      if (d < 0.0001) { dx = 0.01; dz = 0; d = 0.01; }
+      const ra = a.build === 'ol' ? 0.56 : 0.48;
+      const rb = b.build === 'ol' ? 0.56 : 0.48;
+      const min = ra + rb;
+      if (d >= min) continue;
+      const overlap = (min - d) * 0.5;
+      const nx = dx / d, nz = dz / d;
+      const ma = a.build === 'ol' ? 1.35 : a.build === 'wr' ? 0.85 : 1.0;
+      const mb = b.build === 'ol' ? 1.35 : b.build === 'wr' ? 0.85 : 1.0;
+      const wa = mb / (ma + mb), wb = ma / (ma + mb);
+      a.pos.x -= nx * overlap * 2 * wa; a.pos.z -= nz * overlap * 2 * wa;
+      b.pos.x += nx * overlap * 2 * wb; b.pos.z += nz * overlap * 2 * wb;
+      // shoulder-to-shoulder shove, damped so it settles instead of jittering
+      const rel = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
+      if (rel < 0) {
+        const imp = rel * 0.35;
+        a.vel.x += nx * imp * wa * 2; a.vel.z += nz * imp * wa * 2;
+        b.vel.x -= nx * imp * wb * 2; b.vel.z -= nz * imp * wb * 2;
+      }
+      a.group.position.copy(a.pos); b.group.position.copy(b.pos);
+    }
+  }
+}
+
 function ctrlDefender() {
   if (S.poss === 'me') return null;
   const car = findCarrier();
@@ -1253,13 +1445,21 @@ function tick(dt) {
     return;
   }
   if (S.phase === 'live') {
+    if (S.charging) {
+      S.power = Math.min(1, S.power + dt * 0.95);
+      const f = el('powFill');
+      if (f) f.style.width = Math.round(S.power * 100) + '%';
+    }
     const carrier = findCarrier();
     const humanOff = S.poss === 'me';
     for (const k in ents) {
       const e = ents[k];
       if (k.indexOf('o_') === 0) {
         if (e.hasBall) {
-          if (humanOff) humanMoves(e, dt); else aiRun(e, dt);
+          // the QB still has to read the field, even though he is carrying the ball
+          if (k === 'o_qb' && !humanOff) aiQb(e, dt);
+          else if (humanOff && (e.key === S.ctrl || !S.ctrl)) humanMoves(e, dt);
+          else aiRun(e, dt);
         } else if (k === 'o_qb') {
           if (humanOff) stepEnt(e, dt, 0, 0.35, false); else aiQb(e, dt);
         } else {
@@ -1271,13 +1471,19 @@ function tick(dt) {
         else aiDefender(e, dt, carrier);
       }
     }
+    resolveCollisions();
     stepBall(dt);
     const car = findCarrier();
     if (car && car.key.indexOf('o_') === 0) {
       for (const k in ents) {
         if (k.indexOf('d_') !== 0) continue;
         const dfe = ents[k];
-        if (dist2d(dfe.pos, car.pos) < 1.35) {
+        if (dist2d(dfe.pos, car.pos) < 1.55) {
+          // the hit carries: carrier gets knocked back, tackler stops dead
+          const ax = car.pos.x - dfe.pos.x, az = car.pos.z - dfe.pos.z;
+          const al = Math.hypot(ax, az) || 1;
+          car.vel.x = ax / al * 2.2; car.vel.z = az / al * 2.2;
+          dfe.vel.x *= 0.15; dfe.vel.z *= 0.15;
           playDown(car); playDown(dfe);
           if (dfe.animDive > 0 && Math.random() < 0.25) {
             // FUMBLE: ball comes loose, anyone can land on it
@@ -1315,16 +1521,30 @@ function aiQb(qb, dt) {
     stepEnt(qb, dt, qb.pos.x > 0 ? 0.8 : -0.8, 0.9, true);
     return;
   }
-  stepEnt(qb, dt, 0, 0.2, false);
-  if (qb.think > 1.0) {
+  // pocket movement: slide away from the nearest rusher
+  const rr = ents.d_rush;
+  if (rr && dist2d(rr.pos, qb.pos) < 4.5) {
+    stepEnt(qb, dt, qb.pos.x > rr.pos.x ? 0.9 : -0.9, 0.35, false);
+  } else {
+    stepEnt(qb, dt, 0, 0.2, false);
+  }
+  if (qb.think > 0.75) {
     const opts = ['o_wr1', 'o_wr2'].map(function(k){
       const w = ents[k];
       if (!w) return null;
       let nearest = 99;
       for (const dk in ents) if (dk.indexOf('d_') === 0) nearest = Math.min(nearest, dist2d(ents[dk].pos, w.pos));
-      return { k: k, open: nearest };
-    }).filter(Boolean).sort((a, b) => b.open - a.open);
-    if (opts.length && Math.random() < 0.8) { throwTo(opts[0].k); qb.think = 0; }
+      const depth = w.pos.z - S.los;
+      return { k: k, open: nearest, depth: depth };
+    }).filter(Boolean).sort(function(a, b){ return (b.open + b.depth * 0.25) - (a.open + a.depth * 0.25); });
+    // throw when a man is open, and always check it down rather than eat the ball
+    if (opts.length) {
+      const best = opts[0];
+      const need = best.depth > 12 ? 1.8 : 1.2;
+      if (best.open > need || qb.think > 2.1) {
+        throwTo(best.k); qb.think = 0;
+      }
+    }
   }
 }
 
@@ -1345,12 +1565,29 @@ const camLookV = new THREE.Vector3(0, 1.6, 30);
 function placeCamera(dt) {
   updateLines();
   const focus = (S.phase === 'live' ? findCarrier() : null) || ents.o_qb;
-  const z = focus ? focus.pos.z : S.los;
-  const x = focus ? focus.pos.x : 0;
-  const want = new THREE.Vector3(x * 0.5, 11.5, clamp(z - 17, Z0 - 18, Z1 + 8));
-  camPos.lerp(want, Math.min(1, dt * 3.2));
+  const flying = S.ball.mode === 'flight';
+  // while the ball is up, split the frame between the thrower and the ball
+  let z = focus ? focus.pos.z : S.los;
+  let x = focus ? focus.pos.x : 0;
+  let lookZ = z + 9, lookX = x * 0.55, height = 11.5, back = 17;
+  if (flying) {
+    const bz = S.ball.pos.z, bx = S.ball.pos.x;
+    z = (z + bz) * 0.5;
+    x = (x + bx) * 0.5;
+    const span = Math.abs(bz - (focus ? focus.pos.z : bz));
+    height = 11.5 + Math.min(6, span * 0.28);
+    back = 17 + Math.min(8, span * 0.35);
+    lookZ = (focus ? focus.pos.z : z) * 0.35 + bz * 0.65 + 4;
+    lookX = (focus ? focus.pos.x : 0) * 0.35 + bx * 0.65;
+  } else if (S.phase === 'live' && focus && focus.key.indexOf('o_') === 0) {
+    // runner: lean the camera toward where he is heading
+    lookZ = z + 9 + clamp(focus.vel.z * 0.35, -3, 5);
+    lookX = x * 0.55 + clamp(focus.vel.x * 0.35, -3, 3);
+  }
+  const want = new THREE.Vector3(x * 0.5, height, clamp(z - back, Z0 - 18, Z1 + 8));
+  camPos.lerp(want, Math.min(1, dt * 3.4));
   cam.position.copy(camPos);
-  camLookV.lerp(new THREE.Vector3(x * 0.55, 1.5, z + 9), Math.min(1, dt * 4.2));
+  camLookV.lerp(new THREE.Vector3(lookX, 1.5, lookZ), Math.min(1, dt * 4.4));
   cam.lookAt(camLookV);
   sun.position.set(x * 0.3 + 40, 90, z - 32);
   sun.target.position.set(x * 0.3, 0, z + 4);
@@ -1494,11 +1731,38 @@ el('btnE').addEventListener('touchstart', function(e){ el('btnE').classList.add(
 el('btnE').addEventListener('touchend', function(e){ el('btnE').classList.remove('down'); e.preventDefault(); }, { passive: false });
 el('btnE').addEventListener('click', function(){ hurdlePress(); });
 
+function bestReceiver() {
+  const qb = ents.o_qb;
+  if (!qb) return 'o_wr1';
+  let best = 'o_wr1', bd = 1e9;
+  for (const k of ['o_wr1', 'o_wr2']) {
+    const w = ents[k];
+    if (!w) continue;
+    // prefer the man who is open and downfield
+    let cov = 99;
+    for (const dk in ents) if (dk.indexOf('d_') === 0) cov = Math.min(cov, dist2d(ents[dk].pos, w.pos));
+    const score = dist2d(w.pos, qb.pos) - cov * 2.2;
+    if (score < bd) { bd = score; best = k; }
+  }
+  return best;
+}
+function releaseThrow() {
+  if (!S.charging) return;
+  S.charging = false;
+  const key = bestReceiver();
+  const pw = S.power;
+  S.power = 0;
+  S.throwTarget = false;
+  el('btnAct').textContent = 'PASS';
+  el('pow').classList.remove('on');
+  throwTo(key, pw);
+  netEvent('throw', { key: key, power: pw });
+}
 function actPress() {
   if (S.phase === 'pre' && S.poss === 'me') { snapBall(); netEvent('snap'); return; }
   if (S.phase === 'live' && S.poss === 'me' && S.ball.mode === 'held') {
-    S.throwTarget = !S.throwTarget;
-    el('btnAct').textContent = S.throwTarget ? 'CANCEL' : 'PASS';
+    if (!S.throwTarget) { S.throwTarget = true; el('btnAct').textContent = 'HOLD'; return; }
+    S.charging = true; S.power = 0; el('pow').classList.add('on');
     return;
   }
   if (S.phase === 'live' && S.poss !== 'me') {
@@ -1512,7 +1776,9 @@ el('btnAct').addEventListener('touchstart', function(e){
   el('btnAct').classList.add('down'); actPress(); e.preventDefault();
 }, { passive: false });
 el('btnAct').addEventListener('touchend', function(e){
-  el('btnAct').classList.remove('down'); e.preventDefault();
+  el('btnAct').classList.remove('down');
+  if (S.charging) releaseThrow();
+  e.preventDefault();
 }, { passive: false });
 el('btnAct').addEventListener('click', function(){
   if (performance.now() - actTouchAt < 700) return;
