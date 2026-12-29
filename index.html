@@ -725,6 +725,7 @@ function spawnEnts() {
       pos: new THREE.Vector3(x, 0, z), vel: new THREE.Vector3(),
       facing: 0, gait: 0, routeT: 0, route: null, hasBall: false,
       moveCd: 0, animJuke: 0, animSpin: 0, animDive: 0, spinFrom: 0, downT: 0,
+      animTackle: 0, animDiveCatch: 0, animDeject: 0, animFlex: 0,
       animHurdle: 0, animCelebrate: 0, animStiff: 0, jumpY: 0, jumpV: 0, getUpT: 0, build: bld };
   };
   // the huddle: eleven of them shoulder to shoulder, calling the play
@@ -1111,15 +1112,76 @@ function animateEnt(e, dt) {
     if (e.animHurdle <= 0) e.jumpY = 0;
   }
 
-  // touchdown celebration: ball up, arms wide, slow turn
+  // touchdown celebration: flex or arms wide, picked per player so they are not clones
   if (e.animCelebrate > 0) {
     e.animCelebrate -= dt;
     const u = clamp(1 - e.animCelebrate / 1.9, 0, 1);
-    const swing = Math.sin(u * Math.PI * 2.2);
-    armT[0] = -2.4 + swing * 0.3; armT[1] = -2.4 - swing * 0.3;
-    armZT[0] = 0.55; armZT[1] = -0.55;
-    trunkRY += u * Math.PI * 2;
-    trunkY += Math.abs(Math.sin(u * Math.PI * 3)) * 0.1;
+    const flex = (e.key || '').length % 2 === 0;
+    if (flex) {
+      // bicep flex: one arm up, elbow folded hard, chest out, two hard pumps
+      const pump = Math.sin(u * Math.PI * 4) * 0.12;
+      armT[0] = -1.62 + pump; elbT[0] = -2.45;
+      armZT[0] = 0.62;
+      armT[1] = -0.35; elbT[1] = -1.9; armZT[1] = -0.3;
+      trunkRX -= 0.10; trunkRY += Math.sin(u * Math.PI * 2) * 0.22;
+      trunkY += Math.abs(Math.sin(u * Math.PI * 4)) * 0.05;
+      hipT[0] = 0.18; hipT[1] = -0.12;
+    } else {
+      const swing = Math.sin(u * Math.PI * 2.2);
+      armT[0] = -2.4 + swing * 0.3; armT[1] = -2.4 - swing * 0.3;
+      armZT[0] = 0.55; armZT[1] = -0.55;
+      trunkRY += u * Math.PI * 2;
+      trunkY += Math.abs(Math.sin(u * Math.PI * 3)) * 0.1;
+    }
+  }
+
+  // diving catch: he goes to the turf for it, arms out, ball tucked on landing
+  if (e.animDiveCatch > 0) {
+    e.animDiveCatch -= dt;
+    const u = clamp(1 - e.animDiveCatch / 0.95, 0, 1);
+    const fly = Math.sin(Math.min(1, u * 1.25) * Math.PI * 0.5);
+    trunkY = 1.16 - fly * 0.86;
+    trunkRX = 0.05 + fly * 0.95;
+    spineRX = 0.03 + fly * 0.42;
+    neckRX = -fly * 0.7;
+    for (let i = 0; i < 2; i++) {
+      armT[i] = armT[i] * (1 - fly) + (-2.35) * fly;
+      elbT[i] = elbT[i] * (1 - fly) + (-0.22) * fly;
+      armZT[i] = armZT[i] * (1 - fly) + (i === 0 ? 0.2 : -0.2) * fly;
+    }
+    hipT[0] = hipT[0] * (1 - fly) + 0.55 * fly;
+    hipT[1] = hipT[1] * (1 - fly) + 0.15 * fly;
+    kneeT[0] = kneeT[0] * (1 - fly) + (-0.35) * fly;
+    kneeT[1] = kneeT[1] * (1 - fly) + (-0.9) * fly;
+    if (e.animDiveCatch <= 0) e.downT = 0.7;
+  }
+
+  // the hit: shoulder in, both arms wrap and drive through
+  if (e.animTackle > 0) {
+    e.animTackle -= dt;
+    const u = clamp(1 - e.animTackle / 0.55, 0, 1);
+    const drive = Math.sin(Math.min(1, u * 1.4) * Math.PI);
+    trunkRX += 0.55 * drive;
+    spineRX += 0.2 * drive;
+    trunkY -= 0.12 * drive;
+    for (let i = 0; i < 2; i++) {
+      armT[i] = armT[i] * (1 - drive) + (-1.55) * drive;
+      elbT[i] = elbT[i] * (1 - drive) + (-1.15) * drive;
+      armZT[i] = armZT[i] * (1 - drive) + (i === 0 ? 0.34 : -0.34) * drive;
+    }
+    hipT[0] += 0.5 * drive; kneeT[0] -= 0.6 * drive;
+  }
+
+  // beaten defender walking it off, shoulders down
+  if (e.animDeject > 0) {
+    e.animDeject -= dt;
+    const u = clamp(e.animDeject / 1.6, 0, 1);
+    trunkRX += 0.22 * u;
+    spineRX += 0.18 * u;
+    neckRX += 0.3 * u;
+    trunkY -= 0.05 * u;
+    armT[0] = armT[0] * (1 - u) + 0.05 * u;
+    armT[1] = armT[1] * (1 - u) + 0.05 * u;
   }
 
   // juke: sharp sideways drop of the shoulders
@@ -1284,7 +1346,17 @@ function say2(t) { /* silent, visual only */ }
 
 // trigger helpers used by the play logic
 function playThrow(e) { if (e) e.animThrow = 1; }
-function playCatch(e) { if (e) e.animCatch = 1; }
+function playCatch(e) {
+  if (!e) return;
+  e.animCatch = 1;
+  // low or stretched out: he leaves his feet for it, the way it looks on tv
+  const by = (S.ball && S.ball.pos) ? S.ball.pos.y : 1.6;
+  const wide = (S.ball && S.ball.pos) ? Math.hypot(S.ball.pos.x - e.pos.x, S.ball.pos.z - e.pos.z) : 0;
+  if (by < 1.05 || wide > 1.5) {
+    e.animDiveCatch = 0.95;
+    e.animCatch = 0.7;
+  }
+}
 function playDown(e) { if (e) e.animDown = 1; }
 
 function routeFor(kind, los, side) {
@@ -1787,6 +1859,13 @@ function touchdown() {
   // get the crowd going: flash, shake, and a slow look round the scorer
   camShake = 0.7;
   if (scor) { S.tdFocus = scor.key; S.tdT = 1.6; }
+  // beaten side drops their heads and walks back, not a frozen pose
+  for (const kk in ents) {
+    const de = ents[kk];
+    if (!de || de === scor) continue;
+    if (de.team === S.poss) continue;
+    if (dist2d(de.pos, scor ? scor.pos : de.pos) < 14) de.animDeject = 1.9;
+  }
   const fl = el('flash');
   if (fl) { fl.classList.add('on'); setTimeout(function(){ fl.classList.remove('on'); }, 260); }
   S.phase = 'dead';
@@ -2022,6 +2101,7 @@ function tick(dt) {
           dfe.vel.x *= 0.15; dfe.vel.z *= 0.15;
           camShake = Math.min(0.55, camShake + 0.32);
           playDown(car); playDown(dfe);
+          dfe.animTackle = 0.55;
           if (dfe.animDive > 0 && Math.random() < 0.25) {
             // FUMBLE: ball comes loose, anyone can land on it
             car.hasBall = false;
