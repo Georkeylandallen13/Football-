@@ -100,6 +100,12 @@
   .pbtn.on{background:#ff8a2b;color:#0b0f14;border-color:#ffb27a}
   .pbtn.off{opacity:.38}
 
+  #flash{position:fixed;inset:0;background:radial-gradient(circle at 50% 45%,rgba(255,214,140,.75),rgba(255,140,40,.28) 45%,transparent 72%);
+    opacity:0;transition:opacity .16s;pointer-events:none;z-index:20}
+  #flash.on{opacity:1}
+  #wipe{position:fixed;inset:0;background:#070b11;opacity:0;transition:opacity .18s;pointer-events:none;z-index:19}
+  #wipe.on{opacity:.55}
+
   #pow{position:fixed;left:50%;transform:translateX(-50%);
     bottom:calc(env(safe-area-inset-bottom) + 150px);width:190px;height:11px;border-radius:6px;
     background:rgba(7,11,17,.72);border:1px solid rgba(255,255,255,.16);z-index:15;
@@ -161,6 +167,8 @@
   <div class="pane" id="pThem"><div class="nm">OPP</div><div class="sc" id="sThem">0</div></div>
 </div>
 
+<div id="flash"></div>
+<div id="wipe"></div>
 <div id="msg"></div>
 <div id="callout"></div>
 
@@ -1161,8 +1169,8 @@ function routeFor(kind, los, side) {
   switch (kind) {
     case 'slant':  return [[x * 0.9, los + 4], [side * 5, los + 10], [side * 1, los + 15]];
     case 'out':    return [[x, los + 11], [side * 20, los + 13], [side * 24, los + 15]];
-    case 'post':   return [[x, los + 12], [side * 8, los + 26], [0, los + 36]];
-    case 'streak': return [[x, los + 14], [x * 0.96, los + 30], [x * 0.9, los + 46]];
+    case 'post':   return [[x, los + 12], [side * 9, los + 26], [side * 3.5, los + 36]];
+    case 'streak': return [[x, los + 14], [side * 8, los + 30], [side * 7, los + 46]];
     case 'curl':   return [[x, los + 15], [x, los + 6], [x * 0.9, los + 2]];
     case 'drag':   return [[x, los + 6], [side * 6, los + 7], [-side * 14, los + 9]];
     case 'flat':   return [[x, los + 4], [side * 22, los + 3], [side * 25, los + 8]];
@@ -1200,7 +1208,18 @@ function olBlock(e, dt) {
 }
 
 function runRoute(e, dt) {
-  if (!e.route || e.routeT >= e.route.length) { stepEnt(e, dt, 0, 0.6, false); return; }
+  if (!e.route || e.routeT >= e.route.length) {
+    // route over: come back to the ball, do not stand in a line
+    const qb = ents.o_qb;
+    if (qb && e.role === 'wr' && S.ball.mode === 'held' && performance.now() - snapAt > 2600) {
+      const dx = qb.pos.x + (e.pos.x > 0 ? 4 : -4) - e.pos.x;
+      const dz = qb.pos.z + 6 - e.pos.z;
+      stepEnt(e, dt, dx, dz, false);
+      return;
+    }
+    stepEnt(e, dt, 0, 0.6, false);
+    return;
+  }
   const p = e.route[e.routeT];
   let tx = p[0] - e.pos.x, tz = p[1] - e.pos.z;
   // separation from a nearby cover man: the good receiver finds the soft spot
@@ -1293,8 +1312,15 @@ function throwTo(targetKey, power, drift) {
   if (!t || !qb || S.ball.mode !== 'held') return;
   const from = new THREE.Vector3(qb.pos.x, 1.9, qb.pos.z);
   const d0 = Math.hypot(t.pos.x - qb.pos.x, t.pos.z - qb.pos.z);
-  const dur = clamp(d0 / 26, 0.4, 1.7);
-  let lead = new THREE.Vector3(t.pos.x + t.vel.x * dur * 0.85, 1.4, t.pos.z + t.vel.z * dur * 0.85);
+  const dur = clamp(d0 / 28, 0.35, 1.7);
+  // lead him by where he will be, not where he was
+  let lead = new THREE.Vector3(t.pos.x + t.vel.x * dur, 1.35, t.pos.z + t.vel.z * dur);
+  // how open is he? that decides how clean the ball is
+  let covered = 99;
+  for (const k in ents) {
+    if (k.indexOf('d_') !== 0) continue;
+    covered = Math.min(covered, dist2d(ents[k].pos, t.pos));
+  }
 
   // power meter: under power the ball dies short, over power it sails long
   let flight = d0;
@@ -1313,11 +1339,13 @@ function throwTo(targetKey, power, drift) {
     if (k.indexOf('d_') !== 0) continue;
     if (dist2d(ents[k].pos, qb.pos) < 2.4) press += 1;
   }
-  if (drift && drift > 0) {
+  if (drift && drift > 0 && covered < 3.0) {
+    // a bad release only costs you when it is tight; wide open and it still gets there
+    const scale = covered < 1.6 ? 1 : 0.45;
     const perp0 = Math.atan2(lead.z - qb.pos.z, lead.x - qb.pos.x) + Math.PI / 2;
     const side = Math.random() < 0.5 ? -1 : 1;
-    lead.x += Math.cos(perp0) * drift * flight * 0.55 * side;
-    lead.z += Math.sin(perp0) * drift * flight * 0.55 * side;
+    lead.x += Math.cos(perp0) * drift * Math.min(flight, 26) * 0.42 * side * scale;
+    lead.z += Math.sin(perp0) * drift * Math.min(flight, 26) * 0.42 * side * scale;
   }
   if (press > 0) {
     const err = (Math.random() - 0.5) * 0.28 * press;
@@ -1330,8 +1358,9 @@ function throwTo(targetKey, power, drift) {
   S.ball.to.copy(lead);
   S.ball.pos.copy(from);
   S.ball.t = 0;
-  S.ball.dur = clamp(flight / 26, 0.4, 1.9);
-  S.ball.h = clamp(flight * 0.30, 1.0, 7.5);
+  S.ball.dur = clamp(flight / 28, 0.35, 1.9);
+  // a deep ball arcs over the linebackers, a screen is a flat line
+  S.ball.h = clamp(flight * 0.34, 0.5, 8.2);
   S.ball.targetKey = targetKey;
   S.ball.spin = 0;
   qb.hasBall = false;
@@ -1412,7 +1441,7 @@ function resolveThrow() {
     if (e.downT > 0) continue;
     const d = dist2d(e.pos, b.pos);
     const isTgt = b.targetKey === k;
-    const reach = k.indexOf('d_') === 0 ? 2.2 : (isTgt ? 2.9 : 2.5);
+    const reach = k.indexOf('d_') === 0 ? 2.3 : (isTgt ? 3.6 : 2.8);
     if (d < reach) cands.push({ e: e, d: d, def: k.indexOf('d_') === 0, tgt: isTgt });
   }
   // whoever is closest, but a defender who is right there gets first claim
@@ -1424,12 +1453,20 @@ function resolveThrow() {
   });
   let best = null, bestD = 1e9, isDef = false;
   if (cands.length) {
-    const pick = cands[0];
-    // jump ball: the taller, better positioned man wins more of them
-    if (cands[1] && Math.abs(cands[0].d - cands[1].d) < 0.8 && Math.random() < 0.22) {
-      const two = cands[Math.random() < 0.5 ? 0 : 1];
-      best = two.e; isDef = two.def; bestD = two.d;
-    } else { best = pick.e; isDef = pick.def; bestD = pick.d; }
+    const tgt = cands.find(function(c){ return c.tgt; });
+    const def = cands.find(function(c){ return c.def; });
+    if (tgt && (!def || tgt.d + 0.55 < def.d)) {
+      // he got there first and clean: he catches it
+      best = tgt.e; isDef = false; bestD = tgt.d;
+    } else if (tgt && def) {
+      // contested: it goes up for grabs, the closer man wins more of them
+      const pTgt = clamp(0.5 + (def.d - tgt.d) * 0.85, 0.18, 0.9);
+      if (Math.random() < pTgt) { best = tgt.e; isDef = false; bestD = tgt.d; }
+      else { best = def.e; isDef = true; bestD = def.d; }
+    } else {
+      const pick = cands[0];
+      best = pick.e; isDef = pick.def; bestD = pick.d;
+    }
   }
   if (!best) {
     S.ball.mode = 'loose';
@@ -1577,15 +1614,21 @@ function afterPlay() {
 function touchdown() {
   S.score[S.poss] += 7;
   setHud();
+  let scor = null;
   try {
-    const scor = findCarrier() || ents.o_wr1;
+    scor = findCarrier() || ents.o_wr1;
     if (scor) doCelebrate(scor);
   } catch (err) {}
   if (typeof netSend === 'function') netSend({ t: 'ev', kind: 'td', score: S.score });
   say('TOUCHDOWN', S.poss === 'me' ? '#ffb27a' : '#8fbaff');
+  // get the crowd going: flash, shake, and a slow look round the scorer
+  camShake = 0.7;
+  if (scor) { S.tdFocus = scor.key; S.tdT = 1.6; }
+  const fl = el('flash');
+  if (fl) { fl.classList.add('on'); setTimeout(function(){ fl.classList.remove('on'); }, 260); }
   S.phase = 'dead';
-  if (S.score.me >= 21 || S.score.opp >= 21) { setTimeout(endGame, 1400); return; }
-  setTimeout(function(){ flipPossession(70); }, 1500);
+  if (S.score.me >= 21 || S.score.opp >= 21) { setTimeout(endGame, 2200); return; }
+  setTimeout(function(){ flipPossession(70); }, 2400);
 }
 
 function turnoverOnDowns() {
@@ -1603,6 +1646,8 @@ function flipPossession(los) {
 
 function newPlay() {
   S.phase = 'pre';
+  const w = el('wipe');
+  if (w) { w.classList.add('on'); setTimeout(function(){ w.classList.remove('on'); }, 240); }
   if (S.poss !== 'me') {
     S.stage = 'set';
     S.playCat = 'pass';
@@ -1657,9 +1702,12 @@ function resolveCollisions() {
       let dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
       let d = Math.hypot(dx, dz);
       if (d < 0.0001) { dx = 0.01; dz = 0; d = 0.01; }
-      const ra = a.build === 'ol' ? 0.56 : 0.48;
-      const rb = b.build === 'ol' ? 0.56 : 0.48;
-      const min = ra + rb;
+      const ra = a.build === 'ol' ? 0.62 : 0.52;
+      const rb = b.build === 'ol' ? 0.62 : 0.52;
+      // skill players keep a bigger bubble so routes do not stack into a crowd
+      const skillA = a.role === 'wr' || a.role === 'rb' ? 0.34 : 0;
+      const skillB = b.role === 'wr' || b.role === 'rb' ? 0.34 : 0;
+      const min = ra + rb + Math.max(skillA, skillB);
       if (d >= min) continue;
       const overlap = (min - d) * 0.5;
       const nx = dx / d, nz = dz / d;
@@ -1716,6 +1764,7 @@ function tick(dt) {
         }
         animateEnt(e, dt);
       }
+      resolveCollisions();
       if (allSet) {
         S.stage = 'ready';
         S.previewRoutes = true;
@@ -1784,12 +1833,24 @@ function tick(dt) {
       for (const k in ents) {
         if (k.indexOf('d_') !== 0) continue;
         const dfe = ents[k];
-        if (dist2d(dfe.pos, car.pos) < 1.55) {
+        if (dist2d(dfe.pos, car.pos) < 1.5) {
+          // a runner with the ball in his hands can shrug one off
+          const breakChance = car.build === 'ol' ? 0.28 : (car.build === 'wr' ? 0.1 : 0.16);
+          if (car.key === S.ctrl && car.vel.length && Math.hypot(car.vel.x, car.vel.z) > 7.2 && Math.random() < breakChance) {
+            // broken tackle: he bounces off, the defender grabs air
+            car.pos.x += (car.pos.x - dfe.pos.x) * 0.06;
+            car.pos.z += (car.pos.z - dfe.pos.z) * 0.06;
+            dfe.vel.x *= 0.2; dfe.vel.z *= 0.2;
+            dfe.animDive = 0.6;
+            say('BROKE THE TACKLE', '#7ff0a8');
+            return;
+          }
           // the hit carries: carrier gets knocked back, tackler stops dead
           const ax = car.pos.x - dfe.pos.x, az = car.pos.z - dfe.pos.z;
           const al = Math.hypot(ax, az) || 1;
           car.vel.x = ax / al * 2.2; car.vel.z = az / al * 2.2;
           dfe.vel.x *= 0.15; dfe.vel.z *= 0.15;
+          camShake = Math.min(0.55, camShake + 0.32);
           playDown(car); playDown(dfe);
           if (dfe.animDive > 0 && Math.random() < 0.25) {
             // FUMBLE: ball comes loose, anyone can land on it
@@ -1868,7 +1929,22 @@ function aiRun(e, dt) {
 
 const camPos = new THREE.Vector3(0, 12, 14);
 const camLookV = new THREE.Vector3(0, 1.6, 30);
+let camShake = 0;
 function placeCamera(dt) {
+  if (S.tdT > 0) {
+    const f = ents[S.tdFocus] || ents.o_qb;
+    if (f) {
+      S.tdT -= dt;
+      const a = performance.now() * 0.0011;
+      const r = 7.5;
+      const wantTd = new THREE.Vector3(f.pos.x + Math.cos(a) * r, 4.6, f.pos.z - 6 + Math.sin(a) * r * 0.55);
+      camPos.lerp(wantTd, Math.min(1, dt * 2.6));
+      cam.position.copy(camPos);
+      camLookV.lerp(new THREE.Vector3(f.pos.x, 1.5, f.pos.z + 1.5), Math.min(1, dt * 4));
+      cam.lookAt(camLookV);
+      return;
+    }
+  }
   updateLines();
   const focus = (S.phase === 'live' ? findCarrier() : null) || ents.o_qb;
   const flying = S.ball.mode === 'flight';
@@ -1885,14 +1961,26 @@ function placeCamera(dt) {
     back = 17 + Math.min(8, span * 0.35);
     lookZ = (focus ? focus.pos.z : z) * 0.35 + bz * 0.65 + 4;
     lookX = (focus ? focus.pos.x : 0) * 0.35 + bx * 0.65;
-  } else if (S.phase === 'live' && focus && focus.key.indexOf('o_') === 0) {
-    // runner: lean the camera toward where he is heading
-    lookZ = z + 9 + clamp(focus.vel.z * 0.35, -3, 5);
-    lookX = x * 0.55 + clamp(focus.vel.x * 0.35, -3, 3);
+  } else if (S.phase === 'live' && focus) {
+    // frame the man and the ball together so the play never runs off screen
+    const bx = S.ball.pos.x, bz = S.ball.pos.z;
+    const span = Math.hypot(bx - focus.pos.x, bz - focus.pos.z);
+    lookX = (focus.pos.x * 0.62 + bx * 0.38);
+    lookZ = (focus.pos.z * 0.62 + bz * 0.38) + 8.2;
+    height = 11.2 + Math.min(3.4, span * 0.22);
+    back = 16.5 + Math.min(4.2, span * 0.26);
+    // lean into the direction of travel
+    lookZ += clamp(focus.vel.z * 0.22, -2.2, 3.4);
+    lookX += clamp(focus.vel.x * 0.22, -2.2, 2.2);
   }
   const want = new THREE.Vector3(x * 0.5, height, clamp(z - back, Z0 - 18, Z1 + 8));
   camPos.lerp(want, Math.min(1, dt * 3.4));
   cam.position.copy(camPos);
+  if (camShake > 0.001) {
+    camShake = Math.max(0, camShake - dt * 1.6);
+    cam.position.x += (Math.random() - 0.5) * camShake * 0.5;
+    cam.position.y += (Math.random() - 0.5) * camShake * 0.35;
+  }
   camLookV.lerp(new THREE.Vector3(lookX, 1.5, lookZ), Math.min(1, dt * 4.4));
   cam.lookAt(camLookV);
   sun.position.set(x * 0.3 + 40, 90, z - 32);
