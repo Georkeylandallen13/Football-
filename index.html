@@ -925,100 +925,198 @@ function stepEnt(e, dt, dirX, dirZ, sprint) {
 
 // ---------------------------------------------------------------- animation
 // stride is driven by distance covered, not by the clock, so feet never skate
+// every joint eases toward its target instead of snapping, which is what kills the robotic look
 function animateEnt(e, dt) {
   if (dt === undefined) dt = 1/60;
   const R = e.rig;
   if (!R) return;
   const spd = Math.hypot(e.vel.x, e.vel.z);
-  const run = clamp(spd / 8.2, 0, 1.35);
-  const prev = e.gait;
-  e.gait += spd * dt * 2.55;
+  const run = clamp(spd / 8.4, 0, 1.3);
+  const spd01 = Math.min(1, run);
+
+  // one full stride cycle is about 2.6m of ground, so the feet stay with the turf
+  e.gait = (e.gait || 0) + (spd * dt) / 2.6 * Math.PI * 2;
   const ph = e.gait;
-  const sw = Math.sin(ph), cw = Math.cos(ph);
+  const tNow = performance.now() * 0.001;
+  const sway = Math.sin(tNow * 1.7 + (e.pos.x || 0));
 
-  // pose weights
-  const wRun = run;
-  const wIdle = 1 - Math.min(1, run * 1.6);
-  const wThrow = e.animThrow > 0 ? Math.min(1, e.animThrow) : 0;
-  const wCatch = e.animCatch > 0 ? Math.min(1, e.animCatch) : 0;
-  const wDown = e.animDown > 0 ? Math.min(1, e.animDown) : 0;
-  if (e.animThrow > 0) e.animThrow -= dt * 2.2;
-  if (e.animCatch > 0) e.animCatch -= dt * 2.6;
-
-  const breath = Math.sin(performance.now() * 0.0016 + e.pos.x) * 0.02;
-
-  // legs: hip swing with a knee that folds on the back half of the stride
-  const strideA = 0.72 * wRun + 0.12;
-  const kneeA = 1.15 * wRun;
-  for (let i = 0; i < 2; i++) {
-    const sgn = i === 0 ? 1 : -1;
-    const p = ph + (i === 0 ? 0 : Math.PI);
-    const hipSw = Math.sin(p) * strideA;
-    // knee folds most just after the foot leaves the ground
-    const fold = Math.max(0, -Math.cos(p)) * kneeA + 0.08;
-    R.legs[i].rotation.x = hipSw * (1 - wDown * 0.7);
-    R.knees[i].rotation.x = -fold * (1 - wDown * 0.5);
-    R.ankles[i].rotation.x = -hipSw * 0.32 + fold * 0.22;
+  const P = e.pose || (e.pose = {});
+  function d(key, target, k) {
+    const cur = (P[key] === undefined) ? target : P[key];
+    P[key] = cur + (target - cur) * Math.min(1, (dt || 1/60) * (k || 14));
+    return P[key];
   }
 
-  // arms counter-swing against the legs, elbows bent
+  // ---- run cycle ----------------------------------------------------------
+  const amp = 0.26 + 0.52 * spd01;
+  const kneeAmp = 0.35 + 0.95 * spd01;
+  const hipT = [0, 0], kneeT = [0, 0], ankT = [0, 0];
+  for (let i = 0; i < 2; i++) {
+    const p = ph + (i === 0 ? 0 : Math.PI);
+    const s = Math.sin(p), c = Math.cos(p);
+    // front half of the cycle drives the leg forward, back half pulls it under him
+    hipT[i] = s * amp;
+    // the knee folds on the way through and straightens as the foot lands
+    const fold = Math.max(0, -c) * kneeAmp + 0.06;
+    kneeT[i] = -fold;
+    // ankle rolls so the sole stays with the ground while the foot is planted
+    ankT[i] = -hipT[i] * 0.42 - kneeT[i] * 0.55;
+  }
+
+  // ---- torso --------------------------------------------------------------
+  const bob = (-Math.cos(ph * 2) * 0.5 + 0.5) * (0.02 + 0.06 * spd01);
+  let trunkY = 1.16 + bob - 0.04 * spd01;
+  let trunkRX = 0.04 + 0.30 * spd01;         // lean grows with speed
+  let trunkRY = Math.sin(ph) * 0.16 * spd01; // hips counter rotate
+  let trunkRZ = 0;
+  let spineRX = 0.02 + 0.10 * spd01;
+  let spineRY = -Math.sin(ph) * 0.24 * spd01;
+  let neckRX = -(trunkRX + spineRX) * 0.8;
+  let neckRY = -(trunkRY + spineRY) * 0.9;
+
+  // lateral weight shift, the thing that reads as real running
+  const shift = Math.sin(ph) * 0.045 * spd01;
+  trunkRZ = -Math.sin(ph) * 0.07 * spd01;
+
+  // ---- arms ---------------------------------------------------------------
+  const armT = [0, 0], elbT = [0, 0], armZT = [0, 0];
   for (let i = 0; i < 2; i++) {
     const p = ph + (i === 0 ? Math.PI : 0);
-    const sgn = i === 0 ? 1 : -1;
-    const swing = Math.sin(p) * 0.62 * wRun;
-    const elbow = 0.55 + 0.35 * wRun + Math.max(0, Math.sin(p)) * 0.4 * wRun;
-    R.arms[i].rotation.x = swing;
-    R.arms[i].rotation.z = sgn * (0.12 + 0.1 * wRun);
-    R.elbows[i].rotation.x = -elbow;
-  }
-  // idle breathing on the arms
-  if (wIdle > 0.05) {
-    for (let i = 0; i < 2; i++) {
-      R.arms[i].rotation.x += breath * wIdle;
-      R.elbows[i].rotation.x -= breath * 0.6 * wIdle;
+    const s = Math.sin(p);
+    armT[i] = -s * (0.30 + 0.55 * spd01);
+    elbT[i] = -(0.45 + 0.55 * spd01 + Math.max(0, s) * 0.35 * spd01);
+    armZT[i] = (i === 0 ? 1 : -1) * (0.10 + 0.06 * spd01);
+    // idle breathing when he is stood still
+    const idle = 1 - Math.min(1, spd01 * 1.8);
+    if (idle > 0.01) {
+      armT[i] += sway * 0.02 * idle;
+      elbT[i] -= sway * 0.03 * idle;
+      trunkY += sway * 0.004 * idle;
     }
   }
 
-  // hips and shoulders counter rotate, which is what reads as real running
-  const twist = sw * 0.2 * wRun;
-  R.trunk.rotation.y = twist;
-  R.spine.rotation.y = -twist * 1.5;
-  R.spine.rotation.x = (0.04 + 0.16 * wRun) - wDown * 0.5 + (wCatch * -0.12) + (wThrow * -0.08);
-  R.trunk.position.y = 1.16 + Math.abs(Math.sin(ph)) * 0.055 * wRun - wDown * 0.42;
-  R.neck.rotation.x = -R.spine.rotation.x * 0.7 - (e.role === 'qb' ? 0.04 : 0);
+  // carrying the ball: near arm tucked across the chest, far arm keeps swinging
+  let wCarry = 0;
+  if (e.hasBall) wCarry = 1;
+  if (wCarry > 0) {
+    armT[0] = -0.85; elbT[0] = -2.05; armZT[0] = 0.30;
+    armT[1] = armT[1] * 0.55; elbT[1] = elbT[1] * 0.8;
+  }
 
-  // lean into the movement
-  e.group.rotation.z = -clamp(e.vel.x * 0.012, -0.12, 0.12) * wRun;
+  // ---- weight the one-off moves over the top -----------------------------
+  let w = 0;
 
   // throwing arm comes over the top, other arm tucks
-  if (wThrow > 0.01) {
-    const t2 = 1 - wThrow;              // 0 at the start of the wind up, 1 at the follow through
-    R.arms[1].rotation.x = THREE.MathUtils.lerp(-2.1, 1.15, t2) * wThrow + R.arms[1].rotation.x * (1 - wThrow);
-    R.elbows[1].rotation.x = THREE.MathUtils.lerp(-1.9, -0.32, t2) * wThrow + R.elbows[1].rotation.x * (1 - wThrow);
-    R.arms[0].rotation.x = (0.9) * wThrow + R.arms[0].rotation.x * (1 - wThrow);
-    R.spine.rotation.y -= 0.32 * wThrow * t2;
-    R.trunk.rotation.z = 0.05 * wThrow;
+  if (e.animThrow > 0) {
+    w = Math.min(1, e.animThrow);
+    const u = 1 - w;                       // 0 at wind up, 1 at follow through
+    const arm = THREE.MathUtils.lerp(-2.05, 1.05, u);
+    const elb = THREE.MathUtils.lerp(-1.95, -0.35, u);
+    armT[1] = armT[1] * (1 - w) + arm * w;
+    elbT[1] = elbT[1] * (1 - w) + elb * w;
+    armT[0] = armT[0] * (1 - w) + (-0.55) * w;
+    spineRY += -0.34 * w * (1 - u);
+    trunkRY += -0.16 * w * (1 - u);
+    e.animThrow -= dt * 2.2;
+    w = 0;
   }
 
   // both hands up for the catch
-  if (wCatch > 0.01) {
+  if (e.animCatch > 0) {
+    w = Math.min(1, e.animCatch);
     for (let i = 0; i < 2; i++) {
-      R.arms[i].rotation.x = -1.45 * wCatch + R.arms[i].rotation.x * (1 - wCatch);
-      R.elbows[i].rotation.x = -0.5 * wCatch + R.elbows[i].rotation.x * (1 - wCatch);
-      R.arms[i].rotation.z = (i === 0 ? 1 : -1) * 0.28 * wCatch;
+      armT[i] = armT[i] * (1 - w) + (-1.5) * w;
+      elbT[i] = elbT[i] * (1 - w) + (-0.42) * w;
+      armZT[i] = armZT[i] * (1 - w) + (i === 0 ? 0.26 : -0.26) * w;
     }
+    e.animCatch -= dt * 2.6;
+    w = 0;
   }
 
-  // forward lean grows with speed, hips drop on every foot plant
-  const lean = 0.10 + 0.22 * Math.min(1, spd / 9);
-  R.spine.rotation.x += lean * 0.5;
-  R.trunk.rotation.x = lean * 0.3;
-  R.trunk.position.y -= Math.abs(Math.sin(ph)) * 0.045 * wRun;
-  // head stays level and looks where he is going, whatever the torso does
-  R.neck.rotation.x = -(R.spine.rotation.x + R.trunk.rotation.x) * 0.85;
+  // hurdle / jump ball: real air time, legs tuck on the way up
+  if (e.animHurdle > 0) {
+    e.animHurdle -= dt;
+    const u = clamp(1 - e.animHurdle / 0.85, 0, 1);
+    const air = Math.sin(u * Math.PI);
+    e.jumpY = air * 0.68;
+    hipT[0] = hipT[0] * (1 - air) + 1.05 * air;
+    kneeT[0] = kneeT[0] * (1 - air) + (-1.55) * air;
+    hipT[1] = hipT[1] * (1 - air) + 0.35 * air;
+    kneeT[1] = kneeT[1] * (1 - air) + (-0.85) * air;
+    armT[0] = armT[0] * (1 - air) + (-2.1) * air;
+    armT[1] = armT[1] * (1 - air) + (-2.1) * air;
+    elbT[0] = elbT[0] * (1 - air) + (-0.5) * air;
+    elbT[1] = elbT[1] * (1 - air) + (-0.5) * air;
+    trunkRX -= 0.12 * air;
+    if (e.animHurdle <= 0) e.jumpY = 0;
+  }
+
+  // touchdown celebration: ball up, arms wide, slow turn
+  if (e.animCelebrate > 0) {
+    e.animCelebrate -= dt;
+    const u = clamp(1 - e.animCelebrate / 1.9, 0, 1);
+    const swing = Math.sin(u * Math.PI * 2.2);
+    armT[0] = -2.4 + swing * 0.3; armT[1] = -2.4 - swing * 0.3;
+    armZT[0] = 0.55; armZT[1] = -0.55;
+    trunkRY += u * Math.PI * 2;
+    trunkY += Math.abs(Math.sin(u * Math.PI * 3)) * 0.1;
+  }
+
+  // juke: sharp sideways drop of the shoulders
+  if (e.animJuke > 0) {
+    e.animJuke -= dt;
+    const j = Math.sin(clamp(e.animJuke / 0.45, 0, 1) * Math.PI);
+    trunkRZ += (e.jukeSide || 1) * 0.30 * j;
+    hipT[0] += 0.25 * j; hipT[1] -= 0.15 * j;
+  }
+
+  // spin move
+  if (e.animSpin > 0) {
+    e.animSpin -= dt;
+    const u = clamp(1 - e.animSpin / 0.55, 0, 1);
+    trunkRY += u * Math.PI * 1.6;
+    e.group.rotation.y = (e.spinFrom || e.facing) + u * Math.PI * 2;
+  } else {
+    e.group.rotation.y = e.facing;
+  }
+
+  // dive
+  if (e.animDive > 0) {
+    e.animDive -= dt;
+    const u = clamp(1 - e.animDive / 0.6, 0, 1);
+    trunkRX += u * 1.45;
+    trunkY -= u * 0.72;
+    armT[0] = -1.9; armT[1] = -1.9;
+    if (e.animDive <= 0) e.downT = 0.8;
+  }
+
+  // tackled: drop, slide, then push back up
+  if (e.downT > 0) {
+    e.downT -= dt;
+    const u = clamp(1 - e.downT / 1.1, 0, 1);
+    const fall = Math.min(1, u * 3.2);
+    const slide = Math.max(0, 1 - Math.abs(u - 0.42) * 3.4);
+    trunkY = 1.16 - fall * 0.9;
+    trunkRX = fall * 0.34;
+    spineRX = 0.06 + fall * 1.15;
+    hipT[0] = hipT[0] * (1 - fall) + (0.9 + slide * 0.35) * fall;
+    hipT[1] = hipT[1] * (1 - fall) + 0.38 * fall;
+    kneeT[0] = kneeT[0] * (1 - fall) + (-0.5) * fall;
+    armT[0] = -0.85 * fall; armT[1] = -0.42 * fall;
+    if (e.downT <= 0) e.getUpT = 0.55;
+  }
+  if (e.getUpT > 0) {
+    e.getUpT -= dt;
+    const u = clamp(1 - e.getUpT / 0.55, 0, 1);
+    trunkY = Math.min(trunkY, 1.16 - 0.6 * (1 - u));
+    spineRX = Math.max(spineRX, 1.05 * (1 - u));
+    hipT[0] = Math.max(hipT[0], 0.8 * (1 - u));
+    kneeT[0] = Math.min(kneeT[0], -1.0 * (1 - u));
+    if (e.getUpT <= 0) { trunkY = 1.16; spineRX = 0; }
+  }
 
   // stiff arm: bar the nearest defender away while carrying
-  if (e.hasBall && !e.animDown) {
+  if (e.hasBall && !(e.animDown > 0)) {
     let near = null, nd = 99;
     for (const kk in ents) {
       if (kk === e.key || kk.indexOf(e.team === 'me' ? 'd_' : 'o_') !== 0) continue;
@@ -1031,91 +1129,35 @@ function animateEnt(e, dt) {
     e.animStiff *= Math.max(0, 1 - dt * 8);
   }
   if (e.animStiff > 0.02) {
-    const w = e.animStiff * 0.9;
-    R.arms[0].rotation.x = THREE.MathUtils.lerp(R.arms[0].rotation.x, -1.25, w);
-    R.arms[0].rotation.z = THREE.MathUtils.lerp(R.arms[0].rotation.z, 0.55, w);
-    R.elbows[0].rotation.x = THREE.MathUtils.lerp(R.elbows[0].rotation.x, -0.12, w);
-    R.spine.rotation.y += 0.22 * w;
+    const st = e.animStiff;
+    armT[0] = armT[0] * (1 - st) + (-1.22) * st;
+    armZT[0] = armZT[0] * (1 - st) + 0.55 * st;
+    elbT[0] = elbT[0] * (1 - st) + (-0.14) * st;
+    trunkRY += 0.2 * st;
   }
 
-  // hurdle / jump ball: real air time, legs tuck on the way up
-  if (e.animHurdle > 0) {
-    e.animHurdle -= dt;
-    const u = 1 - e.animHurdle / 0.85;
-    e.jumpY = Math.sin(Math.min(1, Math.max(0, u)) * Math.PI) * 0.62;
-    const tuck = Math.sin(Math.min(1, Math.max(0, u)) * Math.PI);
-    R.legs[0].rotation.x = THREE.MathUtils.lerp(R.legs[0].rotation.x, 1.15, tuck);
-    R.knees[0].rotation.x = THREE.MathUtils.lerp(R.knees[0].rotation.x, -1.5, tuck);
-    R.legs[1].rotation.x = THREE.MathUtils.lerp(R.legs[1].rotation.x, 0.45, tuck);
-    R.knees[1].rotation.x = THREE.MathUtils.lerp(R.knees[1].rotation.x, -0.9, tuck);
-    R.arms[0].rotation.x = THREE.MathUtils.lerp(R.arms[0].rotation.x, -2.2, tuck);
-    R.arms[1].rotation.x = THREE.MathUtils.lerp(R.arms[1].rotation.x, -2.2, tuck);
-    if (e.animHurdle <= 0) e.jumpY = 0;
+  // ---- damp it all into the rig ------------------------------------------
+  for (let i = 0; i < 2; i++) {
+    R.legs[i].rotation.x = d('hip' + i, hipT[i]);
+    R.knees[i].rotation.x = d('knee' + i, kneeT[i]);
+    R.ankles[i].rotation.x = d('ank' + i, ankT[i]);
+    R.arms[i].rotation.x = d('arm' + i, armT[i]);
+    R.elbows[i].rotation.x = d('elb' + i, elbT[i]);
+    R.arms[i].rotation.z = d('armz' + i, armZT[i]);
   }
+  R.trunk.position.y = d('ty', trunkY, 18);
+  R.trunk.position.x = d('tx', shift, 12);
+  R.trunk.rotation.x = d('trx', trunkRX);
+  R.trunk.rotation.y = d('try', trunkRY);
+  R.trunk.rotation.z = d('trz', trunkRZ);
+  R.spine.rotation.x = d('sx', spineRX);
+  R.spine.rotation.y = d('sy', spineRY);
+  R.neck.rotation.x = d('nx', neckRX);
+  R.neck.rotation.y = d('ny', neckRY);
+
+  // whole body leans into lateral movement
+  e.group.rotation.z = d('gz', -clamp(e.vel.x * 0.010, -0.10, 0.10) * spd01, 10);
   e.group.position.y = e.jumpY;
-
-  // touchdown celebration: ball up, both arms out, slow spin
-  if (e.animCelebrate > 0) {
-    e.animCelebrate -= dt;
-    const u = 1 - e.animCelebrate / 1.9;
-    const swing = Math.sin(u * Math.PI * 2.2);
-    R.arms[0].rotation.x = -2.5 + swing * 0.35;
-    R.arms[1].rotation.x = -2.5 - swing * 0.35;
-    R.arms[0].rotation.z = 0.5; R.arms[1].rotation.z = -0.5;
-    R.trunk.rotation.y = u * Math.PI * 2;
-    R.trunk.position.y = 1.16 + Math.abs(Math.sin(u * Math.PI * 3)) * 0.12;
-    e.group.rotation.y = e.facing + u * Math.PI * 2;
-  }
-
-  // juke lean, spin rotation, dive pitch
-  if (e.animJuke > 0) {
-    e.animJuke -= dt;
-    e.group.rotation.z += Math.sin(e.animJuke * 14) * 0.22;
-  }
-  if (e.animSpin > 0) {
-    e.animSpin -= dt;
-    const u = 1 - e.animSpin / 0.55;
-    e.group.rotation.y = e.spinFrom + u * Math.PI * 2;
-  }
-  if (e.animDive > 0) {
-    e.animDive -= dt;
-    const u = 1 - e.animDive / 0.6;
-    R.spine.rotation.x = -0.05 + u * 1.5;
-    R.trunk.position.y = 1.16 - u * 0.75;
-    R.arms[0].rotation.x = -1.9; R.arms[1].rotation.x = -1.9;
-    if (e.animDive <= 0) { e.downT = 0.8; }
-  }
-  // tackled: drop, slide on the turf, roll, then push back up
-  if (e.downT > 0) {
-    e.downT -= dt;
-    const u = clamp(1 - e.downT / 1.1, 0, 1);
-    const fall = Math.min(1, u * 3.2);           // fast drop
-    const slide = Math.max(0, 1 - Math.abs(u - 0.42) * 3.4);
-    R.trunk.position.y = 1.16 - fall * 0.86;
-    R.spine.rotation.x = fall * 1.32;
-    R.trunk.rotation.x = fall * 0.22;
-    R.legs[0].rotation.x = fall * (0.95 + slide * 0.35);
-    R.legs[1].rotation.x = fall * 0.40;
-    R.knees[0].rotation.x = -fall * 0.55;
-    R.arms[0].rotation.x = -fall * 0.9;
-    R.arms[1].rotation.x = -fall * 0.45;
-    if (e.downT <= 0) { e.getUpT = 0.55; }
-  }
-  // getting back up: knees under him, then he stands
-  if (e.getUpT > 0) {
-    e.getUpT -= dt;
-    const u = 1 - clamp(e.getUpT / 0.55, 0, 1);
-    R.trunk.position.y = 1.16 - 0.55 * (1 - u);
-    R.spine.rotation.x = 1.1 * (1 - u);
-    R.legs[0].rotation.x = 0.85 * (1 - u);
-    R.knees[0].rotation.x = -1.1 * (1 - u);
-    if (e.getUpT <= 0) { R.trunk.position.y = 1.16; R.spine.rotation.x = 0; }
-  }
-
-  // ball in hand position
-  if (e.hasBall) {
-    e.group.position.y = 0;
-  }
 }
 
 // ---- special moves ------------------------------------------------------
