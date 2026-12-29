@@ -241,7 +241,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1106 PRESENT</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1107 GAMEPLAY</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1574,13 +1574,15 @@ function routeFor(kind, los, side) {
 
 // run the called route, drifting away from whoever is covering you
 function olBlock(e, dt) {
+  // on a run the line has to get to the second level, not just hold the three rushers
+  const runBlocking = S.playCat === 'run' || (findCarrier() && findCarrier().key !== 'o_qb');
   let near = null, nd = 12;
   for (const k in ents) {
     if (k.indexOf('d_') !== 0) continue;
     const dfe = ents[k];
+    if (dfe.downT > 0) continue;
     const d = dist2d(dfe.pos, e.pos);
-    // only the men who are actually rushing him
-    if (dfe.key !== 'd_rush' && dfe.key !== 'd_dl1' && dfe.key !== 'd_dl2') continue;
+    if (!runBlocking && dfe.key !== 'd_rush' && dfe.key !== 'd_dl1' && dfe.key !== 'd_dl2') continue;
     if (d < nd) { nd = d; near = dfe; }
   }
   if (near) {
@@ -1588,8 +1590,14 @@ function olBlock(e, dt) {
     const keep = 1.05;
     if (nd > keep) stepEnt(e, dt, dx, dz, nd > 2.2);
     else {
-      // locked on: lean into him, that is the block
+      // locked on: lean into him, that is the block, but he can work through it
       stepEnt(e, dt, dx * 0.35, dz * 0.35, false);
+      if (Math.random() < dt * 0.55) {
+        // shed: he wins the rep and gets a step on the block
+        near.vel.x += (e.pos.x < near.pos.x ? -1 : 1) * 0.6;
+        near.vel.z += 1.4;
+        e.vel.x *= 0.35; e.vel.z *= 0.35;
+      }
       if (near.vel.x !== 0 || near.vel.z !== 0) {
         e.vel.x += (near.vel.x - e.vel.x) * Math.min(1, dt * 3);
         e.vel.z += (near.vel.z - e.vel.z) * Math.min(1, dt * 3);
@@ -2372,7 +2380,8 @@ function tick(dt) {
       for (const k in ents) {
         if (k.indexOf('d_') !== 0) continue;
         const dfe = ents[k];
-        if (dist2d(dfe.pos, car.pos) < 1.5) {
+        const airOver = car.jumpY > 0.32;
+        if (dist2d(dfe.pos, car.pos) < (airOver ? 1.05 : 1.5)) {
           // a runner with the ball in his hands can shrug one off
           const breakChance = car.build === 'ol' ? 0.28 : (car.build === 'wr' ? 0.1 : 0.16);
           if (car.key === S.ctrl && car.vel.length && Math.hypot(car.vel.x, car.vel.z) > 7.2 && Math.random() < breakChance) {
@@ -2452,21 +2461,62 @@ function aiQb(qb, dt) {
       const need = best.depth > 12 ? 1.8 : 1.2;
       if (best.open > need || qb.think > 2.1) {
         throwTo(best.k); qb.think = 0;
+        return;
       }
     }
+    // nobody open and the pocket is caving: tuck it and go, like a real qb
+    const press = pocketPressure();
+    if (press > 0.62 && qb.think > 1.15 && qb.pos.z < S.los + 6) {
+      qb.scrambling = true;
+      qb.think = 0;
+    }
+  }
+  if (qb.scrambling) {
+    // run to daylight, away from the nearest rusher, and past the sticks
+    let near = null, nd = 99;
+    for (const k in ents) {
+      if (k.indexOf('d_') !== 0) continue;
+      const dd = dist2d(ents[k].pos, qb.pos);
+      if (dd < nd) { nd = dd; near = ents[k]; }
+    }
+    let dx = 0, dz = 1;
+    if (near) { dx = qb.pos.x > near.pos.x ? 0.9 : -0.9; }
+    stepEnt(qb, dt, dx, 1, true);
+    if (qb.pos.z > S.los + 4 || (near && nd < 1.9)) qb.scrambling = false;
   }
 }
 
 function aiRun(e, dt) {
-  let near = null, nd = 99;
-  for (const k in ents) {
-    if (k.indexOf('d_') !== 0) continue;
-    const d = dist2d(ents[k].pos, e.pos);
-    if (d < nd) { nd = d; near = ents[k]; }
+  // read the field: score a few lanes and take the one with the most daylight
+  const look = 7.5;
+  let bestScore = -1e9, bx = 0, bz = 1;
+  for (let a = -1.15; a <= 1.15; a += 0.28) {
+    const tx = e.pos.x + Math.sin(a) * look;
+    const tz = e.pos.z + Math.cos(a) * look;
+    if (Math.abs(tx) > HW - 1.5) continue;
+    if (tz > Z1 + 2) continue;
+    let open = 99;
+    for (const k in ents) {
+      if (k.indexOf('d_') !== 0) continue;
+      const dd = Math.hypot(ents[k].pos.x - tx, ents[k].pos.z - tz);
+      if (dd < open) open = dd;
+    }
+    // daylight, plus a push upfield, minus hugging the boundary
+    const sc = Math.min(open, 9) * 1.0 + Math.cos(a) * 1.6 - Math.abs(tx) * 0.055;
+    if (sc > bestScore) { bestScore = sc; bx = Math.sin(a); bz = Math.cos(a); }
   }
-  let dx = 0, dz = 1;
-  if (near && nd < 8) { dx = (e.pos.x - near.pos.x) > 0 ? 1 : -1; dz = 0.85; }
-  stepEnt(e, dt, dx, dz, true);
+  // no daylight? put a shoulder down and go through him
+  if (bestScore < 2.4) {
+    let near = null, nd = 99;
+    for (const k in ents) {
+      if (k.indexOf('d_') !== 0) continue;
+      const dd = dist2d(ents[k].pos, e.pos);
+      if (dd < nd) { nd = dd; near = ents[k]; }
+    }
+    if (near && nd < 5) { bx = (near.pos.x - e.pos.x); bz = (near.pos.z - e.pos.z) + 3; }
+    if (!e.animStiff && Math.random() < dt * 1.2) { e.animStiff = 0.55; }
+  }
+  stepEnt(e, dt, bx, bz, true);
 }
 
 const camPos = new THREE.Vector3(0, 12, 14);
