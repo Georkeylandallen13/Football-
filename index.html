@@ -866,7 +866,8 @@ function setHud() {
   el('sThem').textContent = S.score.opp;
   const d = S.down;
   const ord = d === 1 ? '1ST' : d === 2 ? '2ND' : d === 3 ? '3RD' : '4TH';
-  el('downTxt').textContent = ord + ' & ' + (S.toGo <= 0 ? 'GOAL' : Math.ceil(S.toGo));
+  const goalNow = (Z1 - S.los) <= S.toGo + 0.01 || S.toGo <= 0;
+  el('downTxt').textContent = ord + ' & ' + (goalNow ? 'GOAL' : Math.ceil(S.toGo));
   const line = Math.round(S.los - Z0);
   el('ballTxt').textContent = 'BALL ON ' + (line <= 50 ? line : 100 - line);
   el('clock').textContent = ':' + String(Math.max(0, Math.ceil(S.clock))).padStart(2, '0');
@@ -1421,7 +1422,10 @@ function stepBall(dt) {
           playCatch(e);
           if (k.indexOf('d_') === 0) {
             callout('RECOVERED BY DEFENSE', '#8fbaff');
-            endPlay(e.pos.z, true);
+            S.phase = 'dead';
+            S.ball.mode = 'dead';
+            turnoverAt(e.pos.z);
+            return;
           } else {
             callout('RECOVERED', '#7ff0a8');
           }
@@ -1480,7 +1484,9 @@ function resolveThrow() {
   playCatch(best);
   if (isDef) {
     callout('INTERCEPTED', '#8fbaff');
-    endPlay(best.pos.z, true);
+    S.phase = 'dead';
+    S.ball.mode = 'dead';
+    turnoverAt(best.pos.z);
     return;
   }
   S.carrierKey = best.key;
@@ -1633,7 +1639,14 @@ function touchdown() {
 
 function turnoverOnDowns() {
   callout('TURNOVER ON DOWNS', '#8fbaff');
-  setTimeout(function(){ flipPossession(clamp(S.los, Z0 + 2, Z1 - 2)); }, 900);
+  // both sides attack the same end zone, so the ball goes back the other way
+  setTimeout(function(){ flipPossession(clamp(Z1 - S.los, Z0 + 2, Z1 - 2)); }, 900);
+}
+
+// interception or a loose ball picked off: the defense takes over, field flipped
+function turnoverAt(spotZ) {
+  callout('TURNOVER', '#8fbaff');
+  setTimeout(function(){ flipPossession(clamp(Z1 - spotZ, Z0 + 2, Z1 - 2)); }, 900);
 }
 
 function flipPossession(los) {
@@ -2502,7 +2515,8 @@ setHud();
 window.GRID = { S: S, ents: ents, input: input, tick: tick, snap: snapBall, throwTo: throwTo,
   start: startGame, NET: NET, ask: snapEnts, doDive: doDive, doJuke: doJuke, doSpin: doSpin,
   doHurdle: doHurdle, doCelebrate: doCelebrate, animateEnt: animateEnt,
-  cam: cam, THREE: THREE, camera: cam, sceneRef: scene, scene2: scene };
+  cam: cam, THREE: THREE, camera: cam, sceneRef: scene, scene2: scene,
+  flip: flipPossession, turn: turnoverOnDowns, tAt: turnoverAt, setHudRef: setHud };
 
 </script>
 </body>
