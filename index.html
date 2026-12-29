@@ -13,6 +13,14 @@
     font-family:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
     touch-action:none;user-select:none;-webkit-user-select:none}
   #app{position:fixed;inset:0}
+  /* broadcast grade: soft vignette + cool shadows, no per-frame cost */
+  #grade{position:fixed;inset:0;z-index:9;pointer-events:none;
+    background:
+      radial-gradient(115% 95% at 50% 45%,rgba(0,0,0,0) 46%,rgba(0,0,0,.30) 100%),
+      linear-gradient(180deg,rgba(10,18,32,.16),rgba(0,0,0,0) 26%,rgba(0,0,0,0) 74%,rgba(6,10,16,.22));
+    mix-blend-mode:multiply}
+  #vig{position:fixed;inset:0;z-index:10;pointer-events:none;
+    box-shadow:inset 0 0 120px 24px rgba(0,0,0,.42)}
   canvas{display:block;width:100%;height:100%}
   #rot{position:fixed;inset:0;z-index:100;background:#070a0e;display:none;
     flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center}
@@ -151,14 +159,22 @@
     align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px;
     background:radial-gradient(120% 100% at 50% 0%,rgba(18,26,38,.94),rgba(4,6,9,.98))}
   .screen.on{display:flex}
-  .screen h1{font-size:32px;font-weight:900;letter-spacing:.08em}
+  .screen h1{font-size:clamp(30px,7.4vw,44px);font-weight:900;letter-spacing:.14em;
+    text-shadow:0 8px 30px rgba(0,0,0,.65)}
+  .screen h1:after{content:"";display:block;width:56px;height:2px;margin:12px auto 0;
+    background:linear-gradient(90deg,transparent,#ff8a3c,transparent)}
   .screen h1 span{color:#ff8a3c}
   .screen .sub{font-size:12px;opacity:.6;letter-spacing:.05em;max-width:420px;line-height:1.5}
   .screen .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:6px}
-  .screen button{font:inherit;font-size:13px;font-weight:800;letter-spacing:.1em;
-    padding:13px 26px;border-radius:8px;border:1px solid rgba(255,255,255,.16);
-    background:rgba(255,255,255,.07);color:#eef3fa}
-  .screen button.primary{background:#d2601a;border-color:#ffb877;color:#fff}
+  .screen button{font:inherit;font-size:12px;font-weight:800;letter-spacing:.14em;
+    padding:14px 28px;border-radius:6px;border:1px solid rgba(255,255,255,.14);
+    background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(255,255,255,.04));
+    color:#eef3fa;box-shadow:0 8px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.10);
+    transition:transform .12s,filter .12s}
+  .screen button.primary{background:linear-gradient(180deg,#ef7530,#c2521a);
+    border-color:#ffb877;color:#fff;
+    box-shadow:0 10px 26px rgba(226,98,44,.34),inset 0 1px 0 rgba(255,255,255,.28)}
+  .screen button:hover{filter:brightness(1.07)}
   .screen button:active{transform:scale(.97)}
   #roomCode{font:900 36px/1 ui-sans-serif,system-ui;letter-spacing:.16em;color:#ffb066;margin:4px 0}
   .joinrow{gap:8px}
@@ -170,6 +186,8 @@
 </head>
 <body>
 <div id="app"></div>
+<div id="grade"></div>
+<div id="vig"></div>
 <div id="rot"><div class="ph"></div><h2>turn it sideways</h2><p>gridiron is landscape only</p></div>
 
 <div id="top">
@@ -213,7 +231,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1102 BODY</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1103 POLISH</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -286,17 +304,42 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.12;
 app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a1220);
-scene.fog = new THREE.Fog(0x0d1626, 110, 260);
+// sky: real gradient, deep above, warm haze sitting on the horizon
+function skyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 8; c.height = 256;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 256);
+  grd.addColorStop(0.00, '#05080f');
+  grd.addColorStop(0.38, '#0d1a2c');
+  grd.addColorStop(0.62, '#22344a');
+  grd.addColorStop(0.80, '#4b5568');
+  grd.addColorStop(0.92, '#8a7a63');
+  grd.addColorStop(1.00, '#b99a72');
+  g.fillStyle = grd; g.fillRect(0, 0, 8, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+scene.background = skyTexture();
+scene.fog = new THREE.Fog(0x6d6a63, 150, 340);
 const cam = new THREE.PerspectiveCamera(52, innerWidth/innerHeight, 0.4, 600);
 
-const hemi = new THREE.HemisphereLight(0xdce8ff, 0x1d2a1c, 0.9);
+const hemi = new THREE.HemisphereLight(0xbcd2f0, 0x1d2a1c, 0.72);
 scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xfff2dc, 2.3);
+// cool rim from the far side, so bodies separate from the turf instead of flattening
+const rim = new THREE.DirectionalLight(0x9dc4ff, 0.62);
+rim.position.set(-60, 45, 120);
+scene.add(rim);
+// low warm bounce off the turf
+const bounce = new THREE.DirectionalLight(0xffc98a, 0.34);
+bounce.position.set(10, -20, -40);
+scene.add(bounce);
+const sun = new THREE.DirectionalLight(0xfff0d2, 2.15);
 sun.position.set(40, 90, -30);
 sun.castShadow = true;
 sun.shadow.mapSize.set(TEST ? 512 : 2048, TEST ? 512 : 2048);
@@ -312,6 +355,76 @@ for (const c of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
   l.position.set(c[0] * 46, 40, 60 + c[1] * 58);
   scene.add(l);
 }
+
+// ---- sound: everything synthesised, nothing to download -------------------
+const SFX = { ctx: null, bed: null, bedGain: null, on: false };
+function sfxInit() {
+  if (SFX.on) return;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  try { SFX.ctx = new AC(); } catch (e) { return; }
+  SFX.on = true;
+}
+function noiseBuf(sec) {
+  const c = SFX.ctx, n = Math.floor(c.sampleRate * sec);
+  const b = c.createBuffer(1, n, c.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  return b;
+}
+function sfxBed() {
+  if (!SFX.on || SFX.bed) return;
+  const c = SFX.ctx;
+  const src = c.createBufferSource();
+  src.buffer = noiseBuf(4); src.loop = true;
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 620;
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 120;
+  const g = c.createGain(); g.gain.value = 0.0;
+  src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(c.destination);
+  src.start();
+  g.gain.linearRampToValueAtTime(0.045, c.currentTime + 2.5);
+  SFX.bed = src; SFX.bedGain = g;
+}
+function sfxNoise(dur, freq, type, vol, sweep) {
+  if (!SFX.on) return;
+  const c = SFX.ctx, t = c.currentTime;
+  const src = c.createBufferSource(); src.buffer = noiseBuf(Math.max(0.08, dur));
+  const f = c.createBiquadFilter(); f.type = type || 'bandpass'; f.frequency.value = freq;
+  if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + dur);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(c.destination);
+  src.start(); src.stop(t + dur + 0.04);
+}
+function sfxTone(freq, dur, vol, type) {
+  if (!SFX.on) return;
+  const c = SFX.ctx, t = c.currentTime;
+  const o = c.createOscillator(); o.type = type || 'square'; o.frequency.value = freq;
+  const g = c.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(c.destination);
+  o.start(); o.stop(t + dur + 0.03);
+}
+const sfx = {
+  whistle: function () { sfxTone(2100, 0.17, 0.075, 'square'); sfxTone(2950, 0.12, 0.03, 'sine'); },
+  snap:    function () { sfxNoise(0.11, 900, 'bandpass', 0.16, 260); },
+  hit:     function () { sfxNoise(0.20, 190, 'lowpass', 0.30, 70); sfxTone(78, 0.16, 0.10, 'sine'); },
+  catchIt: function () { sfxNoise(0.09, 1500, 'bandpass', 0.10, 700); },
+  score:   function () { sfxTone(523, 0.16, 0.075, 'triangle'); setTimeout(function(){ sfxTone(659, 0.18, 0.075, 'triangle'); }, 120); setTimeout(function(){ sfxTone(784, 0.30, 0.08, 'triangle'); }, 250); },
+  ui:      function () { sfxTone(880, 0.06, 0.05, 'sine'); },
+  crowd:   function (amount) {
+    if (!SFX.on || !SFX.bedGain) return;
+    const c = SFX.ctx, t = c.currentTime;
+    SFX.bedGain.gain.cancelScheduledValues(t);
+    SFX.bedGain.gain.setValueAtTime(SFX.bedGain.gain.value, t);
+    SFX.bedGain.gain.linearRampToValueAtTime(Math.min(0.16, amount), t + 0.5);
+    SFX.bedGain.gain.linearRampToValueAtTime(0.045, t + 3.2);
+  }
+};
 
 function fieldTexture() {
   const W = 1024, H = 2048;
@@ -1677,7 +1790,7 @@ function stepBall(dt) {
           e.hasBall = true;
           b.mode = 'held';
           S.carrierKey = k;
-          playCatch(e);
+          playCatch(e); sfx.catchIt();
           if (k.indexOf('d_') === 0) {
             callout('RECOVERED BY DEFENSE', '#8fbaff');
             S.phase = 'dead';
@@ -1848,6 +1961,8 @@ function snapBall() {
   S.ball.t = 0;
   S.ball.dur = 0.26;
   S.snapT = 0.26;
+  S.fovKick = 1;
+  sfx.snap();
   S.ball.pos.copy(S.ball.from);
   S.ball.mode = 'snapping';
   ents.o_qb.hasBall = true;
@@ -1895,6 +2010,7 @@ function touchdown() {
     if (scor) doCelebrate(scor);
   } catch (err) {}
   if (typeof netSend === 'function') netSend({ t: 'ev', kind: 'td', score: S.score });
+  sfx.score(); sfx.crowd(0.15);
   say('TOUCHDOWN', S.poss === 'me' ? '#ffb27a' : '#8fbaff');
   bigBanner('TOUCHDOWN', S.poss === 'me' ? 'GRIDIRON  7' : 'OPPONENT  7');
   // get the crowd going: flash, shake, and a slow look round the scorer
@@ -2141,6 +2257,7 @@ function tick(dt) {
           car.vel.x = ax / al * 2.2; car.vel.z = az / al * 2.2;
           dfe.vel.x *= 0.15; dfe.vel.z *= 0.15;
           camShake = Math.min(0.55, camShake + 0.32);
+          sfx.hit();
           playDown(car); playDown(dfe);
           dfe.animTackle = 0.55;
           if (dfe.animDive > 0 && Math.random() < 0.25) {
@@ -2275,6 +2392,15 @@ function placeCamera(dt) {
   }
   camLookV.lerp(new THREE.Vector3(lookX, 1.5, lookZ), Math.min(1, dt * 6.6));
   cam.lookAt(camLookV);
+  // a small fov punch when the ball is snapped, so the down has a beat to it
+  if (S.fovKick > 0) {
+    S.fovKick = Math.max(0, S.fovKick - dt * 3.4);
+    const k = S.fovKick * S.fovKick;
+    const f = 52 - 3.2 * k;
+    if (Math.abs(cam.fov - f) > 0.01) { cam.fov = f; cam.updateProjectionMatrix(); }
+  } else if (Math.abs(cam.fov - 52) > 0.02) {
+    cam.fov = 52; cam.updateProjectionMatrix();
+  }
   updCarrierMark(performance.now() * 0.001);
   sun.position.set(x * 0.3 + 40, 90, z - 32);
   sun.target.position.set(x * 0.3, 0, z + 4);
@@ -2415,6 +2541,9 @@ function stickEnd() {
   input.x = 0; input.y = 0;
   knob.style.transform = 'translate(0,0)';
 }
+
+document.addEventListener('touchstart', function () { sfxInit(); sfxBed(); }, { once: true, passive: true });
+document.addEventListener('pointerdown', function () { sfxInit(); sfxBed(); }, { once: true });
 
 zone.addEventListener('touchstart', function(e){
   const t = e.changedTouches[0];
