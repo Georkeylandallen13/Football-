@@ -242,6 +242,8 @@ const S = {
   charging: false,
   playName: '',
   playCat: 'pass',
+  stage: 'call',
+  snapT: 0,
   kickKind: null,
   kickT: 0,
   practice: true,
@@ -685,6 +687,16 @@ function spawnEnts() {
     ['o_wr1', 'wr', -1.6, -0.85], ['o_wr2', 'wr', 1.7, 0.5], ['o_wr3', 'wr', -0.5, 1.35]
   ];
   for (const r of lineup) mk(r[0], S.poss, r[1], r[2] * hr, hz + r[3] * hr);
+  // they start off the field, on the sideline, calling the play
+  let seat = 0;
+  for (const r of lineup) {
+    const e = ents[r[0]];
+    if (!e) continue;
+    e.pos.set(-HW - 2.6 - (seat % 2) * 1.3, 0, S.los - 12 + seat * 1.15);
+    e.group.position.copy(e.pos);
+    e.vel.set(0, 0, 0);
+    seat++;
+  }
   // where each man lines up once they break
   const form = {
     o_qb: [0, S.los - 2.3],
@@ -699,6 +711,8 @@ function spawnEnts() {
   mk('d_db2', dt, 'db', 16, S.los + 8);
   mk('d_db3', dt, 'db', -9, S.los + 6);
   mk('d_rush', dt, 'rush', 0, S.los + 5);
+  mk('d_dl1', dt, 'rush', -1.7, S.los + 4.2);
+  mk('d_dl2', dt, 'rush', 1.7, S.los + 4.2);
   S.ball.pos.set(0, 1.1, hz);
   ballMesh.position.copy(S.ball.pos);
   // route tree: a real play has a name, a concept and cuts, not one straight line
@@ -1158,6 +1172,33 @@ function routeFor(kind, los, side) {
 }
 
 // run the called route, drifting away from whoever is covering you
+function olBlock(e, dt) {
+  let near = null, nd = 12;
+  for (const k in ents) {
+    if (k.indexOf('d_') !== 0) continue;
+    const dfe = ents[k];
+    const d = dist2d(dfe.pos, e.pos);
+    // only the men who are actually rushing him
+    if (dfe.key !== 'd_rush' && dfe.key !== 'd_dl1' && dfe.key !== 'd_dl2') continue;
+    if (d < nd) { nd = d; near = dfe; }
+  }
+  if (near) {
+    const dx = near.pos.x - e.pos.x, dz = near.pos.z - e.pos.z;
+    const keep = 1.05;
+    if (nd > keep) stepEnt(e, dt, dx, dz, nd > 2.2);
+    else {
+      // locked on: lean into him, that is the block
+      stepEnt(e, dt, dx * 0.35, dz * 0.35, false);
+      if (near.vel.x !== 0 || near.vel.z !== 0) {
+        e.vel.x += (near.vel.x - e.vel.x) * Math.min(1, dt * 3);
+        e.vel.z += (near.vel.z - e.vel.z) * Math.min(1, dt * 3);
+      }
+    }
+    return;
+  }
+  stepEnt(e, dt, 0, 0.6, false);
+}
+
 function runRoute(e, dt) {
   if (!e.route || e.routeT >= e.route.length) { stepEnt(e, dt, 0, 0.6, false); return; }
   const p = e.route[e.routeT];
@@ -1318,6 +1359,14 @@ function stepBall(dt) {
     if (u >= 1) resolveThrow();
     return;
   }
+  if (b.mode === 'snapping') {
+    b.t += dt;
+    const u = clamp(b.t / (b.dur || 0.26), 0, 1);
+    b.pos.lerpVectors(b.from, b.to, u);
+    ballMesh.position.copy(b.pos);
+    if (u >= 1) { b.mode = 'held'; }
+    return;
+  }
   if (b.mode === 'held') {
     const c = findCarrier();
     if (c) {
@@ -1409,6 +1458,15 @@ function resolveThrow() {
   callout('CAUGHT', '#7ff0a8');
 }
 
+function breakFromSideline() {
+  if (S.stage === 'call') {
+    S.stage = 'set';
+    el('btnAct').classList.add('off');
+    say('BREAK', '#9ee6ff');
+    return true;
+  }
+  return false;
+}
 function breakHuddle() {
   S.previewRoutes = false;
   drawRoutes();
@@ -1465,6 +1523,7 @@ function resolveKick() {
 }
 
 function snapBall() {
+  if (S.phase === 'pre' && S.stage !== 'ready') { breakFromSideline(); return; }
   snapAt = performance.now();
   breakHuddle();
   if (S.playCat === 'kick' && S.poss === 'me') {
@@ -1474,7 +1533,16 @@ function snapBall() {
   }
   S.phase = 'live';
   S.clock = 40;
-  S.ball.mode = 'held';
+  // the center fires it back: the ball travels from his hands to the quarterback
+  const cen = ents.o_ol3 || ents.o_qb;
+  S.ball.mode = 'snapping';
+  S.ball.from.set(cen.pos.x, 1.15, cen.pos.z);
+  S.ball.to.set(ents.o_qb.pos.x, 1.3, ents.o_qb.pos.z);
+  S.ball.t = 0;
+  S.ball.dur = 0.26;
+  S.snapT = 0.26;
+  S.ball.pos.copy(S.ball.from);
+  S.ball.mode = 'snapping';
   ents.o_qb.hasBall = true;
   S.carrierKey = 'o_qb';
   S.ctrl = S.poss === 'me' ? 'o_qb' : null;
@@ -1536,6 +1604,7 @@ function flipPossession(los) {
 function newPlay() {
   S.phase = 'pre';
   if (S.poss !== 'me') {
+    S.stage = 'set';
     S.playCat = 'pass';
     S.playName = PLAYBOOK.pass[Math.floor(Math.random() * PLAYBOOK.pass.length)];
   }
@@ -1616,7 +1685,7 @@ function ctrlDefender() {
   const car = findCarrier();
   if (!car) return ents.d_rush || ents.d_db1 || null;
   let best = null, nd = 1e9;
-  for (const k of ['d_db1', 'd_db2', 'd_db3', 'd_rush']) {
+  for (const k of ['d_db1', 'd_db2', 'd_db3', 'd_rush', 'd_dl1', 'd_dl2']) {
     const d = dist2d(ents[k].pos, car.pos);
     if (d < nd) { nd = d; best = ents[k]; }
   }
@@ -1627,7 +1696,36 @@ function tick(dt) {
   S.clock = Math.max(0, S.clock - dt);
   setHud();
   if (S.phase === 'pre') {
-    for (const k in ents) animateEnt(ents[k], dt);
+    if (S.stage === 'set') {
+      let allSet = true;
+      for (const k in ents) {
+        const e = ents[k];
+        if (k.indexOf('o_') !== 0 || !e.form) { animateEnt(e, dt); continue; }
+        const dx = e.form.x - e.pos.x, dz = e.form.z - e.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.28) {
+          allSet = false;
+          // hurry back to the ball: they jog in fast, they do not need a full sprint sim
+          const sp = Math.min(d / Math.max(dt, 0.0001), 19);
+          e.vel.x = (dx / d) * sp; e.vel.z = (dz / d) * sp;
+          e.pos.x += e.vel.x * dt; e.pos.z += e.vel.z * dt;
+        }
+        else {
+          e.pos.x = e.form.x; e.pos.z = e.form.z; e.vel.set(0, 0, 0);
+          e.group.position.set(e.pos.x, 0, e.pos.z);
+        }
+        animateEnt(e, dt);
+      }
+      if (allSet) {
+        S.stage = 'ready';
+        S.previewRoutes = true;
+        drawRoutes();
+        el('btnAct').classList.remove('off');
+      }
+    } else {
+      for (const k in ents) animateEnt(ents[k], dt);
+    }
+    el('btnAct').textContent = S.stage === 'ready' ? 'SNAP' : 'BREAK';
     placeCamera(dt);
     return;
   }
@@ -1654,6 +1752,7 @@ function tick(dt) {
         sw.style.left = Math.round(idealPower(tgt) * 100) + '%';
       }
     }
+    if (S.snapT > 0) S.snapT = Math.max(0, S.snapT - dt);
     const carrier = findCarrier();
     const humanOff = S.poss === 'me';
     for (const k in ents) {
@@ -1665,13 +1764,16 @@ function tick(dt) {
           else if (humanOff && (e.key === S.ctrl || !S.ctrl)) humanMoves(e, dt);
           else aiRun(e, dt);
         } else if (k === 'o_qb') {
-          if (humanOff) stepEnt(e, dt, 0, 0.35, false); else aiQb(e, dt);
+          if (S.snapT > 0) stepEnt(e, dt, 0, 0, false);
+          else if (humanOff) stepEnt(e, dt, 0, 0.35, false); else aiQb(e, dt);
+        } else if (k === 'o_ol1' || k === 'o_ol2' || k === 'o_ol3' || k === 'o_ol4' || k === 'o_ol5' || k === 'o_te') {
+          olBlock(e, dt);
         } else {
           runRoute(e, dt);
         }
       } else {
         if (!humanOff && e === ctrlDefender()) humanMoves(e, dt);
-        else if (k === 'd_rush') aiRusher(e, dt, carrier);
+        else if (k === 'd_rush' || k === 'd_dl1' || k === 'd_dl2') aiRusher(e, dt, carrier);
         else aiDefender(e, dt, carrier);
       }
     }
@@ -1855,13 +1957,15 @@ function callPlay(cat, name) {
   S.playCat = cat;
   S.playName = name;
   // a called play is set before the snap, so re-dress the formation on the spot
-  if (S.phase === 'pre') { const l = S.los; spawnEnts(); S.los = l; drawRoutes(); }
+  if (S.phase === 'pre') { const l = S.los; spawnEnts(); S.los = l; }
+  if (S.stage === 'call') { S.stage = 'set'; el('btnAct').classList.add('off'); }
+  drawRoutes();
   renderPlays();
 }
 function renderPlays() {
   const box = el('plays'), list = el('plist');
   if (!box || !list) return;
-  box.classList.toggle('on', S.phase === 'pre' && S.poss === 'me');
+  box.classList.toggle('on', S.phase === 'pre' && S.poss === 'me' && S.stage === 'call');
   for (const t of document.querySelectorAll('.ptab')) {
     t.classList.toggle('on', t.getAttribute('data-cat') === S.playCat);
   }
@@ -2202,7 +2306,7 @@ function applyState(m) {
   S.ball.pos.set(m.b.p[0], m.b.p[1], m.b.p[2]);
   ballMesh.position.copy(S.ball.pos);
   setHud();
-  el('btnAct').textContent = S.phase === 'pre' ? 'SNAP' : (S.poss === 'me' ? (S.playCat === 'run' ? 'RUN' : 'PASS') : 'DEFEND');
+  el('btnAct').textContent = S.phase === 'pre' ? (S.stage === 'ready' ? 'SNAP' : 'BREAK') : (S.poss === 'me' ? (S.playCat === 'run' ? 'RUN' : 'PASS') : 'DEFEND');
 }
 
 let netAcc = 0;
