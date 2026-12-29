@@ -213,7 +213,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1098 ANIM</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1101 ANIM</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1154,7 +1154,7 @@ function animateEnt(e, dt) {
     hipT[1] = hipT[1] * (1 - fly) + 0.15 * fly;
     kneeT[0] = kneeT[0] * (1 - fly) + (-0.35) * fly;
     kneeT[1] = kneeT[1] * (1 - fly) + (-0.9) * fly;
-    if (e.animDiveCatch <= 0) e.downT = 0.7;
+    if (e.animDiveCatch <= 0 && !e.hasBall) e.downT = 0.7;
   }
 
   // the hit: shoulder in, both arms wrap and drive through
@@ -1353,10 +1353,18 @@ function playCatch(e) {
   // low or stretched out: he leaves his feet for it, the way it looks on tv
   const by = (S.ball && S.ball.pos) ? S.ball.pos.y : 1.6;
   const wide = (S.ball && S.ball.pos) ? Math.hypot(S.ball.pos.x - e.pos.x, S.ball.pos.z - e.pos.z) : 0;
-  if (by < 1.05 || wide > 1.5) {
-    e.animDiveCatch = 0.95;
-    e.animCatch = 0.7;
-  }
+  const spd = Math.hypot(e.vel.x, e.vel.z);
+  // he goes to the turf when he has to reach for it: low ball, stretched out,
+  // full stride, or a deep ball he has to run under
+  const lay = diveWorth(e, by, wide, spd);
+  if (lay) { e.animDiveCatch = 0.95; e.animCatch = 0.7; }
+}
+function diveWorth(e, by, wide, spd) {
+  if (by < 1.15) return true;
+  if (wide > 1.0) return true;
+  if (spd > 5.2) return true;
+  if (Math.abs((S.ball ? S.ball.pos.z : 0) - S.los) > 14 && Math.random() < 0.5) return true;
+  return false;
 }
 function playDown(e) { if (e) e.animDown = 1; }
 
