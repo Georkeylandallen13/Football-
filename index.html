@@ -100,6 +100,21 @@
   .pbtn.on{background:#ff8a2b;color:#0b0f14;border-color:#ffb27a}
   .pbtn.off{opacity:.38}
 
+#bigban{position:absolute;left:0;right:0;top:34%;text-align:center;pointer-events:none;z-index:70;
+  opacity:0;transform:translateY(-14px) scale(.96)}
+#bigban.on{animation:bbIn .42s cubic-bezier(.2,1.2,.3,1) forwards}
+#bigban.out{animation:bbOut .5s ease forwards}
+@keyframes bbIn{to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes bbOut{to{opacity:0;transform:translateY(-24px) scale(1.04)}}
+#bigban .bt{font:800 44px/1 ui-monospace,monospace;letter-spacing:.16em;
+  color:#ffd76a;text-shadow:0 0 18px rgba(255,150,40,.85),0 3px 0 #7a3d00,0 6px 22px rgba(0,0,0,.6)}
+#bigban .bs{font:700 12px/1 ui-monospace,monospace;letter-spacing:.34em;color:#fff;margin-top:8px;
+  text-shadow:0 2px 10px rgba(0,0,0,.8)}
+#bigban .bar{height:3px;background:linear-gradient(90deg,transparent,#ffb64d,transparent);margin:7px auto 0;width:62%}
+#pform{font:700 10px/1 ui-monospace,monospace;letter-spacing:.22em;color:#ffb27a;
+  padding:5px 8px;margin-bottom:5px;border-left:2px solid #ff8a2b;background:rgba(255,138,43,.08)}
+
+
   #flash{position:fixed;inset:0;background:radial-gradient(circle at 50% 45%,rgba(255,214,140,.75),rgba(255,140,40,.28) 45%,transparent 72%);
     opacity:0;transition:opacity .16s;pointer-events:none;z-index:20}
   #flash.on{opacity:1}
@@ -182,15 +197,17 @@
 <div id="pow"><i id="powFill"></i><i id="powSweet"></i></div>
 <div id="plays">
   <div id="ptabs">
-    <div class="ptab on" data-cat="pass">PASS</div>
+    <div class="ptab on" data-cat="pass">SUGGESTED</div>
     <div class="ptab" data-cat="run">RUN</div>
     <div class="ptab" data-cat="kick">SPECIAL</div>
   </div>
+  <div id="pform">SHOTGUN</div>
   <div id="plist"></div>
 </div>
 <div class="btn" id="btnC" style="display:none">PLAY</div>
 <div class="tgt" id="t1">1</div>
 <div class="tgt" id="t2">2</div>
+<div id="bigban"><div class="bt"></div><div class="bar"></div><div class="bs"></div></div>
 
 <div class="screen on" id="menu">
   <h1>GRID<span>IRON</span></h1>
@@ -438,6 +455,31 @@ goalPost(Z1 + 2, false);
     const bench = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 10), wallMat);
     bench.position.set(side * (HW + 4.6), 0.25, (EZ * 2 + 100)/2 + (side > 0 ? -30 : 30));
     scene.add(bench);
+  }
+
+  // sideline crew behind the end zone: kneeling shooters and a couple of standing
+  // staff, the way a broadcast camera picks them up on a score
+  const skinM = new THREE.MeshStandardMaterial({ color: 0xb98b6a, roughness: .8 });
+  const crewM = new THREE.MeshStandardMaterial({ color: 0x2b3340, roughness: .9 });
+  const camM  = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: .55, metalness: .3 });
+  const lensM = new THREE.MeshStandardMaterial({ color: 0x5f7d95, roughness: .25, metalness: .8 });
+  for (let i = 0; i < 6; i++) {
+    const g = new THREE.Group();
+    const kneel = i % 2 === 0;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(.46, kneel ? .55 : .95, .28), crewM);
+    body.position.y = kneel ? .5 : .6;
+    g.add(body);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(.22, .24, .22), skinM);
+    head.position.set(0, kneel ? .86 : 1.2, 0); g.add(head);
+    if (kneel) {
+      const cam = new THREE.Mesh(new THREE.BoxGeometry(.3, .26, .5), camM);
+      cam.position.set(0, .78, -.26); g.add(cam);
+      const lz = new THREE.Mesh(new THREE.CylinderGeometry(.09, .1, .22, 10), lensM);
+      lz.rotation.x = Math.PI / 2; lz.position.set(0, .78, -.56); g.add(lz);
+    }
+    g.position.set(-16 + i * 6.4, 0, Z1 + 3.4);
+    g.rotation.y = Math.PI;
+    scene.add(g);
   }
 
   // light pylons: 4 towers with emissive heads
@@ -870,6 +912,24 @@ function say(t, col) {
   const m = el('msg');
   m.textContent = t; m.style.color = col || '#fff';
   m.classList.add('on'); S.msgT = 1.3;
+}
+let banT = 0, banO = 0;
+function bigBanner(txt, sub) {
+  const b = el('bigban'); if (!b) return;
+  b.querySelector('.bt').textContent = txt;
+  b.querySelector('.bs').textContent = sub || '';
+  // drive it inline: css keyframes get fought by the hud rules, inline always wins
+  b.style.transition = 'none';
+  b.style.opacity = '1';
+  b.style.transform = 'translateY(0) scale(1)';
+  b.style.display = 'block';
+  void b.offsetWidth;
+  clearTimeout(banT); clearTimeout(banO);
+  banT = setTimeout(function(){
+    b.style.transition = 'opacity .45s ease, transform .45s ease';
+    b.style.opacity = '0';
+    b.style.transform = 'translateY(-22px) scale(1.04)';
+  }, 1500);
 }
 function callout(t, col) {
   const c = el('callout');
@@ -1705,7 +1765,11 @@ function afterPlay() {
   if (S.phase !== 'dead') return;
   if (S.los >= Z1 - 0.6) { touchdown(); return; }
   if (S.down > 4) { turnoverOnDowns(); return; }
-  if (S.toGo <= 0) { S.down = 1; S.toGo = Math.min(10, Z1 - S.los); }
+  if (S.toGo <= 0) {
+    S.down = 1; S.toGo = Math.min(10, Z1 - S.los);
+    callout('1ST DOWN', '#ffd76a');
+    bigBanner('1ST DOWN', 'FIRST AND ' + (S.toGo >= 10 ? 'TEN' : String(Math.max(1, Math.round(S.toGo)))));
+  }
   newPlay();
 }
 
@@ -1719,6 +1783,7 @@ function touchdown() {
   } catch (err) {}
   if (typeof netSend === 'function') netSend({ t: 'ev', kind: 'td', score: S.score });
   say('TOUCHDOWN', S.poss === 'me' ? '#ffb27a' : '#8fbaff');
+  bigBanner('TOUCHDOWN', S.poss === 'me' ? 'GRIDIRON  7' : 'OPPONENT  7');
   // get the crowd going: flash, shake, and a slow look round the scorer
   camShake = 0.7;
   if (scor) { S.tdFocus = scor.key; S.tdT = 1.6; }
@@ -2166,6 +2231,12 @@ function renderPlays() {
   }
   list.innerHTML = '';
   const cat = S.playCat || 'pass';
+  const FORM = { 'SLANT AND GO':'I-FORM', 'OUT AND POST':'SHOTGUN', 'CURL FLAT':'TRIPS LEFT',
+                 'STREAK CROSS':'GUN TRIPS', 'POST CORNER':'SINGLEBACK',
+                 'QB KEEP LEFT':'I-FORM', 'QB KEEP RIGHT':'I-FORM', 'QB DRAW':'SHOTGUN',
+                 'FIELD GOAL':'FIELD GOAL', 'PUNT':'PUNT' };
+  const pf = el('pform');
+  if (pf) pf.textContent = (cat === 'pass' ? 'SUGGESTED  /  ' : cat === 'run' ? 'RUN  /  ' : 'SPECIAL  /  ') + (FORM[S.playName] || 'SHOTGUN');
   for (const n of PLAYBOOK[cat]) {
     const b = document.createElement('div');
     b.className = 'pbtn' + (S.playName === n ? ' on' : '');
@@ -2615,7 +2686,7 @@ window.GRID = { S: S, ents: ents, input: input, tick: tick, snap: snapBall, thro
   start: startGame, NET: NET, ask: snapEnts, doDive: doDive, doJuke: doJuke, doSpin: doSpin,
   doHurdle: doHurdle, doCelebrate: doCelebrate, animateEnt: animateEnt,
   cam: cam, THREE: THREE, camera: cam, sceneRef: scene, scene2: scene,
-  flip: flipPossession, turn: turnoverOnDowns, tAt: turnoverAt, setHudRef: setHud };
+  flip: flipPossession, turn: turnoverOnDowns, tAt: turnoverAt, setHudRef: setHud, ban: bigBanner, td: touchdown };
 
 </script>
 </body>
