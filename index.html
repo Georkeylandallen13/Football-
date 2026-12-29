@@ -38,18 +38,21 @@
     border:1px solid rgba(255,255,255,.10);border-radius:3px;padding:4px 12px;
     min-width:104px;box-shadow:0 6px 18px rgba(0,0,0,.5)}
   .pane .nm{font-size:11px;letter-spacing:.16em;opacity:.62;font-weight:800}
-  .pane .sc{font-size:24px;font-weight:900;line-height:1.05;font-variant-numeric:tabular-nums}
+  .pane .sc{font-size:27px;font-weight:900;line-height:1.02;font-variant-numeric:tabular-nums;
+    text-shadow:0 2px 10px rgba(0,0,0,.55)}
   #pYou{border-left:3px solid #e2622c}
   #pYou .sc{color:#ffb27a}
   #pThem{text-align:right;border-right:3px solid #3f7fd0}
   #pThem .sc{color:#8fbaff}
-  #mid{background:linear-gradient(180deg,rgba(14,19,27,.98),rgba(6,9,13,.98));
+  #mid{background:linear-gradient(180deg,rgba(12,17,25,.94),rgba(5,8,12,.96));
+    backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);
     border:1px solid rgba(255,255,255,.13);border-radius:3px;padding:4px 14px;min-width:132px;
     display:flex;flex-direction:column;align-items:center;justify-content:center;
     box-shadow:0 6px 18px rgba(0,0,0,.5)}
   #downTxt{font-size:13px;font-weight:900;letter-spacing:.12em}
   #ballTxt{font-size:10px;font-weight:800;letter-spacing:.14em;opacity:.6;margin-top:2px}
-  #clock{font-size:15px;font-weight:900;font-variant-numeric:tabular-nums;color:#e8c24a;margin-top:2px}
+  #clock{font-size:17px;font-weight:900;font-variant-numeric:tabular-nums;color:#ffd766;margin-top:1px;
+    text-shadow:0 1px 6px rgba(255,190,60,.35)}
 
   /* ---------- messages */
   #msg{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:14;
@@ -238,7 +241,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1105 CORE2</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1106 PRESENT</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -312,7 +315,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.42;
 app.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -322,32 +325,32 @@ function skyTexture() {
   c.width = 8; c.height = 256;
   const g = c.getContext('2d');
   const grd = g.createLinearGradient(0, 0, 0, 256);
-  grd.addColorStop(0.00, '#05080f');
-  grd.addColorStop(0.38, '#0d1a2c');
-  grd.addColorStop(0.62, '#22344a');
-  grd.addColorStop(0.80, '#4b5568');
-  grd.addColorStop(0.92, '#8a7a63');
-  grd.addColorStop(1.00, '#b99a72');
+  grd.addColorStop(0.00, '#1e4d86');
+  grd.addColorStop(0.36, '#3d7ab8');
+  grd.addColorStop(0.60, '#7bacd6');
+  grd.addColorStop(0.78, '#b7cfe2');
+  grd.addColorStop(0.90, '#dfd2b8');
+  grd.addColorStop(1.00, '#f0e2c4');
   g.fillStyle = grd; g.fillRect(0, 0, 8, 256);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 scene.background = skyTexture();
-scene.fog = new THREE.Fog(0x6d6a63, 150, 340);
+scene.fog = new THREE.Fog(0x93a0a8, 210, 430);
 const cam = new THREE.PerspectiveCamera(52, innerWidth/innerHeight, 0.4, 600);
 
-const hemi = new THREE.HemisphereLight(0xbcd2f0, 0x1d2a1c, 0.72);
+const hemi = new THREE.HemisphereLight(0xc6dcff, 0x3d5438, 1.16);
 scene.add(hemi);
 // cool rim from the far side, so bodies separate from the turf instead of flattening
-const rim = new THREE.DirectionalLight(0x9dc4ff, 0.62);
+const rim = new THREE.DirectionalLight(0xa8ccff, 0.8);
 rim.position.set(-60, 45, 120);
 scene.add(rim);
 // low warm bounce off the turf
-const bounce = new THREE.DirectionalLight(0xffc98a, 0.34);
+const bounce = new THREE.DirectionalLight(0xffd39a, 0.46);
 bounce.position.set(10, -20, -40);
 scene.add(bounce);
-const sun = new THREE.DirectionalLight(0xfff0d2, 2.15);
+const sun = new THREE.DirectionalLight(0xfff4dc, 2.7);
 sun.position.set(40, 90, -30);
 sun.castShadow = true;
 sun.shadow.mapSize.set(TEST ? 512 : 2048, TEST ? 512 : 2048);
@@ -438,10 +441,10 @@ function fieldTexture() {
   const W = 1024, H = 2048;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
-  g.fillStyle = '#12351f'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#245c31'; g.fillRect(0, 0, W, H);
   for (let i = 0; i < 20; i++) {
     if (i % 2) continue;
-    g.fillStyle = 'rgba(255,255,255,0.035)';
+    g.fillStyle = 'rgba(255,255,255,0.055)';
     g.fillRect(0, (i / 20) * H, W, H / 20);
   }
   for (let i = 0; i < 9000; i++) {
@@ -507,7 +510,7 @@ scene.add(field);
 
 const apron = new THREE.Mesh(
   new THREE.PlaneGeometry(FW + 40, EZ * 2 + 150),
-  new THREE.MeshStandardMaterial({ color: 0x0e1a15, roughness: 1 })
+  new THREE.MeshStandardMaterial({ color: 0x24483a, roughness: 1 })
 );
 apron.rotation.x = -Math.PI/2;
 apron.position.set(0, -0.06, (EZ * 2 + 100)/2);
@@ -532,11 +535,11 @@ goalPost(Z0 - 2, true);
 goalPost(Z1 + 2, false);
 
 (function stadium() {
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1a2230, roughness: 0.95 });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x39445a, roughness: 0.9 });
   const crowdCols = [0xc2432e, 0x2e56a8, 0xd8d2c4, 0x3a3f47, 0xe0a23c, 0x5a7d4a];
   const crowdGeos = [];
   const dummy = new THREE.Object3D();
-  const crowdMats = crowdCols.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.9 }));
+  const crowdMats = crowdCols.map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, emissive: c, emissiveIntensity: 0.18 }));
   const buckets = crowdMats.map(() => []);
   for (const side of [-1, 1]) {
     for (let t = 0; t < 3; t++) {
@@ -2490,14 +2493,14 @@ function placeCamera(dt) {
   // while the ball is up, split the frame between the thrower and the ball
   let z = focus ? focus.pos.z : S.los;
   let x = focus ? focus.pos.x : 0;
-  let lookZ = z + 9, lookX = x * 0.55, height = 14.5, back = 23;
+  let lookZ = z + 8.5, lookX = x * 0.5, height = 9.9, back = 16.2;
   if (flying) {
     const bz = S.ball.pos.z, bx = S.ball.pos.x;
     z = (z + bz) * 0.5;
     x = (x + bx) * 0.5;
     const span = Math.abs(bz - (focus ? focus.pos.z : bz));
-    height = 14.5 + Math.min(6, span * 0.28);
-    back = 23 + Math.min(8, span * 0.35);
+    height = 9.9 + Math.min(5.4, span * 0.26);
+    back = 16.2 + Math.min(7, span * 0.32);
     lookZ = (focus ? focus.pos.z : z) * 0.35 + bz * 0.65 + 4;
     lookX = (focus ? focus.pos.x : 0) * 0.35 + bx * 0.65;
   } else if (S.phase === 'live' && focus) {
@@ -2506,8 +2509,8 @@ function placeCamera(dt) {
     const span = Math.hypot(bx - focus.pos.x, bz - focus.pos.z);
     lookX = (focus.pos.x * 0.62 + bx * 0.38);
     lookZ = (focus.pos.z * 0.62 + bz * 0.38) + 8.2;
-    height = 14 + Math.min(3.4, span * 0.22);
-    back = 22 + Math.min(4.2, span * 0.26);
+    height = 9.6 + Math.min(3.2, span * 0.2);
+    back = 15.6 + Math.min(4, span * 0.24);
     // lean into the direction of travel
     lookZ += clamp(focus.vel.z * 0.22, -2.2, 3.4);
     lookX += clamp(focus.vel.x * 0.22, -2.2, 2.2);
