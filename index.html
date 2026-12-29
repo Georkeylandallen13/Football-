@@ -1298,6 +1298,19 @@ function runRoute(e, dt) {
     tx += ax / l * (4.2 - nd) * 0.9;
     tz += az / l * (4.2 - nd) * 0.9;
   }
+  // don't run into your own teammate's route: drift to the open side and stay apart
+  for (const kk in ents) {
+    if (kk === e.key || kk.indexOf('o_') !== 0) continue;
+    const mate = ents[kk];
+    if (mate.role !== 'wr' && mate.role !== 'rb') continue;
+    const md = dist2d(mate.pos, e.pos);
+    if (md < 2.6) {
+      const ax = e.pos.x - mate.pos.x, az = e.pos.z - mate.pos.z;
+      const l = Math.hypot(ax, az) || 1;
+      tx += ax / l * (2.6 - md) * 1.5;
+      tz += az / l * (2.6 - md) * 1.5;
+    }
+  }
   if (Math.hypot(tx, tz) < 1.3) {
     e.routeT++;
     if (e.routeT >= e.route.length) { e.routeDone = true; }
@@ -1343,22 +1356,27 @@ function aiDefender(e, dt, carrier) {
   }
   const qbHolding = carrier && carrier.key === 'o_qb' && S.ball.mode === 'held' && carrier.pos.z <= S.los + 0.6;
   if (carrier && !qbHolding) {
-    // pursuit: aim ahead of the ball carrier, not at his back
-    const lp = leadPoint.call(e.pos, carrier, 8.6);
+    // pursuit: cut the angle to where he will be, and go flat out when he is running
     const d = dist2d(e.pos, carrier.pos);
-    stepEnt(e, dt, lp.x - e.pos.x, lp.z - e.pos.z, d > 3.5);
+    const carSpd = Math.hypot(carrier.vel.x, carrier.vel.z);
+    const lp = leadPoint.call(e.pos, carrier, carSpd > 4 ? 11.5 : 7.5);
+    // inside 3m, drive straight at the body so the tackle lands instead of trailing
+    let tx = lp.x - e.pos.x, tz = lp.z - e.pos.z;
+    if (d < 3) { tx = carrier.pos.x - e.pos.x; tz = carrier.pos.z - e.pos.z; }
+    stepEnt(e, dt, tx, tz, true);
     return;
   }
   if (performance.now() - snapAt < 400) { stepEnt(e, dt, 0, 0.15, false); return; }
   const wr = ents[e.coverKey] || (e.key === 'd_db1' ? ents.o_wr1 : ents.o_wr2);
   if (!wr) { stepEnt(e, dt, 0, 0, false); return; }
   // man coverage: keep a cushion, stay on the upfield shoulder, then drive on the break
-  const cushion = wr.routeDone ? 1.2 : 3.4;
-  const aimX = wr.pos.x;
+  const cushion = wr.routeDone ? 0.9 : 3.0;
+  const aimX = wr.pos.x + (wr.vel.x || 0) * 0.22;
   const aimZ = wr.pos.z + cushion;
   const dx = aimX - e.pos.x, dz = aimZ - e.pos.z;
   const dd = Math.hypot(dx, dz);
-  stepEnt(e, dt, dx, dz, dd > 3.0 || wr.routeDone);
+  // close the gap with intent: sprint when he is more than a step behind the play
+  stepEnt(e, dt, dx, dz, dd > 2.6 || wr.routeDone);
 }
 
 let snapAt = 0;
@@ -1372,7 +1390,10 @@ function aiRusher(e, dt, carrier) {
 function throwTo(targetKey, power, drift) {
   const qb = ents.o_qb;
   const t = ents[targetKey];
-  if (!t || !qb || S.ball.mode !== 'held') return;
+  if (!t || !qb) return;
+  if (S.phase !== 'live' || S.ball.mode !== 'held') return;
+  if (!qb.hasBall) return;                 // the ball has already left his hands
+  if (S.ball.thrown) return;               // one throw per down
   const from = new THREE.Vector3(qb.pos.x, 1.9, qb.pos.z);
   const d0 = Math.hypot(t.pos.x - qb.pos.x, t.pos.z - qb.pos.z);
   const dur = clamp(d0 / 28, 0.35, 1.7);
@@ -1426,6 +1447,8 @@ function throwTo(targetKey, power, drift) {
   S.ball.h = clamp(flight * 0.34, 0.5, 8.2);
   S.ball.targetKey = targetKey;
   S.ball.spin = 0;
+  S.ball.thrown = true;
+  throwResolved = false;
   qb.hasBall = false;
   playThrow(qb);
   callout(press > 0 ? 'UNDER PRESSURE' : 'BALL OUT', press > 0 ? '#ff9f6a' : '#ffd07a');
@@ -1499,7 +1522,10 @@ function stepBall(dt) {
   }
 }
 
+let throwResolved = false;
 function resolveThrow() {
+  if (throwResolved) return;
+  throwResolved = true;
   const b = S.ball;
   const cands = [];
   for (const k in ents) {
@@ -1541,8 +1567,11 @@ function resolveThrow() {
     endPlay(S.los, true);
     return;
   }
+  for (const kk in ents) { if (ents[kk] !== best) ents[kk].hasBall = false; }
   best.hasBall = true;
+  S.carrierKey = best.key;
   S.ball.mode = 'held';
+  S.ball.pos.set(best.pos.x, 1.35, best.pos.z);
   playCatch(best);
   if (isDef) {
     callout('INTERCEPTED', '#8fbaff');
@@ -1652,6 +1681,7 @@ function snapBall() {
   S.carrierKey = 'o_qb';
   S.ctrl = S.poss === 'me' ? 'o_qb' : null;
   S.throwTarget = null;
+  S.ball.thrown = false;
   el('btnAct').textContent = S.playCat === 'run' ? 'RUN' : 'PASS';
   el('btnAct').classList.toggle('off', S.playCat === 'run');
   el('btnC').classList.toggle('off', S.poss !== 'me');
@@ -1944,9 +1974,10 @@ function tick(dt) {
       }
       if (S.phase === 'live' && car.pos.z >= Z1 - 0.3) endPlay(Z1, false);
     }
-    if (S.phase === 'live' && S.clock <= 0 && S.ball.mode === 'held') {
-      callout('DELAY OF GAME', '#ff7a5a');
-      endPlay(S.los, true);
+    if (S.phase === 'pre' && S.clock <= 0) {
+      // clock only runs you out of time before the snap, never mid play
+      callout('GAME OVER', '#ff7a5a');
+      endGame();
     }
     for (const k in ents) animateEnt(ents[k], dt);
   }
@@ -2049,14 +2080,14 @@ function placeCamera(dt) {
     lookX += clamp(focus.vel.x * 0.22, -2.2, 2.2);
   }
   const want = new THREE.Vector3(x * 0.5, height, clamp(z - back, Z0 - 18, Z1 + 8));
-  camPos.lerp(want, Math.min(1, dt * 3.4));
+  camPos.lerp(want, Math.min(1, dt * 5.4));
   cam.position.copy(camPos);
   if (camShake > 0.001) {
     camShake = Math.max(0, camShake - dt * 1.6);
     cam.position.x += (Math.random() - 0.5) * camShake * 0.5;
     cam.position.y += (Math.random() - 0.5) * camShake * 0.35;
   }
-  camLookV.lerp(new THREE.Vector3(lookX, 1.5, lookZ), Math.min(1, dt * 4.4));
+  camLookV.lerp(new THREE.Vector3(lookX, 1.5, lookZ), Math.min(1, dt * 6.6));
   cam.lookAt(camLookV);
   updCarrierMark(performance.now() * 0.001);
   sun.position.set(x * 0.3 + 40, 90, z - 32);
@@ -2175,11 +2206,15 @@ function stickStart(t) {
 function stickMove(t) {
   const dx = t.clientX - stickOx, dy = t.clientY - stickOy;
   const len = Math.hypot(dx, dy);
-  const max = 52;
+  const max = 44;
   const k = len > max ? max / len : 1;
   knob.style.transform = 'translate(' + (dx * k) + 'px,' + (dy * k) + 'px)';
-  const m = Math.min(1, len / max);
-  if (len > 0.01) { input.x = (dx / len) * m; input.y = (dy / len) * m; }
+  let m = Math.min(1, len / max);
+  // deadzone: a light touch is a touch, not a walk. past it, response ramps fast
+  const dz = 0.12;
+  m = m <= dz ? 0 : Math.min(1, (m - dz) / (1 - dz));
+  m = Math.pow(m, 0.85);
+  if (len > 0.01 && m > 0) { input.x = (dx / len) * m; input.y = (dy / len) * m; }
   else { input.x = 0; input.y = 0; }
 }
 function stickEnd() {
