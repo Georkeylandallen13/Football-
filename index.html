@@ -181,12 +181,19 @@
   #joinCode{width:96px;padding:12px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.22);
     background:rgba(255,255,255,.07);color:#eef3f9;font:800 16px/1 ui-sans-serif,system-ui;
     letter-spacing:.16em;text-align:center;text-transform:uppercase}
+  #presWrap{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 74px);
+    transform:translateX(-50%);z-index:13;width:118px;height:5px;border-radius:3px;
+    background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.14);
+    opacity:0;transition:opacity .2s;pointer-events:none;overflow:hidden}
+  #presFill{height:100%;width:0%;border-radius:2px;
+    background:linear-gradient(90deg,#ffd07a,#ff7a3c,#ff4d3c);transition:width .12s}
   #netState{font-size:11px;letter-spacing:.16em;text-transform:uppercase;opacity:.6}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <div id="grade"></div>
+<div id="presWrap"><div id="presFill"></div></div>
 <div id="vig"></div>
 <div id="rot"><div class="ph"></div><h2>turn it sideways</h2><p>gridiron is landscape only</p></div>
 
@@ -231,7 +238,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1103 POLISH</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1105 CORE2</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -299,7 +306,8 @@ const input = { x: 0, y: 0, sprint: false };
 
 const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+const MOBILE = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, MOBILE ? 1.75 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -1088,6 +1096,18 @@ function callout(t, col) {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function dist2d(a, b) { return Math.hypot(a.x - b.x, a.z - b.z); }
 
+function pocketPressure() {
+  const qb = ents.o_qb;
+  if (!qb) return 0;
+  let worst = 0;
+  for (const k in ents) {
+    if (k.indexOf('d_') !== 0) continue;
+    const d = dist2d(ents[k].pos, qb.pos);
+    if (d < 4.5) worst = Math.max(worst, 1 - d / 4.5);
+  }
+  return worst;
+}
+
 function setHud() {
   el('sYou').textContent = S.score.me;
   el('sThem').textContent = S.score.opp;
@@ -1108,15 +1128,36 @@ function stepEnt(e, dt, dirX, dirZ, sprint) {
   const len = Math.hypot(dirX, dirZ);
   let tx = 0, tz = 0;
   if (len > 0.001) { tx = dirX / len * sp; tz = dirZ / len * sp; }
-  // real acceleration: he has to build up to top speed and harder to stop
+  // momentum: a body at speed cannot change direction on a coin flip. the faster
+  // he is going the wider the arc he has to run, so cuts cost you ground
   const cur = Math.hypot(e.vel.x, e.vel.z);
   const want = Math.hypot(tx, tz);
-  const accel = want > cur ? 26 : 34;
+  const accel = want > cur ? (e.build === 'ol' ? 17 : 24) : (e.build === 'ol' ? 22 : 31);
   const dvx = tx - e.vel.x, dvz = tz - e.vel.z, dvl = Math.hypot(dvx, dvz);
   if (dvl > 0.0001) {
     const step2 = Math.min(dvl, accel * dt);
-    e.vel.x += dvx / dvl * step2;
-    e.vel.z += dvz / dvl * step2;
+    let nx2 = dvx / dvl, nz2 = dvz / dvl;
+    // grip: how hard he can carve at this speed. heavy bodies and full sprints
+    // turn like a truck, a jog can cut on a sixpence
+    if (cur > 1.2) {
+      const grip = clamp(1.9 - cur * 0.115, 0.42, 1.9) * (e.build === 'ol' ? 0.72 : 1);
+      const ang = Math.atan2(nz2, nx2) - Math.atan2(e.vel.z, e.vel.x);
+      const wrap = Math.atan2(Math.sin(ang), Math.cos(ang));
+      const maxTurn = grip * dt * 3.2;
+      if (Math.abs(wrap) > maxTurn) {
+        // he bites into the turn and bleeds speed doing it
+        const na = Math.atan2(e.vel.z, e.vel.x) + Math.sign(wrap) * maxTurn;
+        nx2 = Math.cos(na); nz2 = Math.sin(na);
+        const bleed = Math.min(0.42, Math.abs(wrap) * 0.09);
+        e.vel.x *= (1 - bleed * dt * 8);
+        e.vel.z *= (1 - bleed * dt * 8);
+        e.turning = 1;
+      } else {
+        e.turning = Math.max(0, (e.turning || 0) - dt * 4);
+      }
+    }
+    e.vel.x += nx2 * step2;
+    e.vel.z += nz2 * step2;
   }
   e.pos.x = clamp(e.pos.x + e.vel.x * dt, -HW + 0.6, HW - 0.6);
   e.pos.z = clamp(e.pos.z + e.vel.z * dt, Z0 - 8, Z1 + 8);
@@ -1641,6 +1682,12 @@ function aiDefender(e, dt, carrier) {
     if (breakOnBall(e, dt)) return;
   }
   const qbHolding = carrier && carrier.key === 'o_qb' && S.ball.mode === 'held' && carrier.pos.z <= S.los + 0.6;
+  // the juke: a defender who bit is beaten for a beat, then recovers
+  if (e.biteT > 0) {
+    e.biteT -= dt;
+    stepEnt(e, dt, (e.biteX || 0) * 0.9, (e.biteZ || 0) * 0.9, false);
+    return;
+  }
   if (carrier && !qbHolding) {
     // pursuit: cut the angle to where he will be, and go flat out when he is running
     const d = dist2d(e.pos, carrier.pos);
@@ -1649,10 +1696,34 @@ function aiDefender(e, dt, carrier) {
     // inside 3m, drive straight at the body so the tackle lands instead of trailing
     let tx = lp.x - e.pos.x, tz = lp.z - e.pos.z;
     if (d < 3) { tx = carrier.pos.x - e.pos.x; tz = carrier.pos.z - e.pos.z; }
+    // funnel him to the sideline instead of playing him square: aim inside his
+    // line so the tackle comes from the middle and he has nowhere to cut back
+    if (d > 3.5) {
+      const toSideline = Math.sign(carrier.pos.x || 1);
+      const insideX = carrier.pos.x + toSideline * 1.6;
+      tx = (tx * 0.72) + (insideX - e.pos.x) * 0.28;
+    }
+    // a carrier who is juking draws a bite at close range
+    if (carrier.animJuke > 0 && d < 4.2 && Math.random() < dt * 5.5) {
+      e.biteT = 0.34;
+      e.biteX = Math.sign(carrier.pos.x - e.pos.x) || 1;
+      e.biteZ = 0.15;
+    }
     stepEnt(e, dt, tx, tz, true);
     return;
   }
-  if (performance.now() - snapAt < 400) { stepEnt(e, dt, 0, 0.15, false); return; }
+  if (performance.now() - snapAt < 400) {
+    // pre snap: he reads down and distance and creeps up on a run down
+    const runDown = S.down >= 3 && S.toGo <= 2;
+    const creep = runDown ? 1.5 : 0.25;
+    stepEnt(e, dt, 0, creep, false);
+    return;
+  }
+  if (S.playCat === 'run' && !e.zone && performance.now() - snapAt > 700) {
+    // run read: safeties and corners come downhill to the ball
+    const fx = ents.o_rb || ents.o_qb;
+    if (fx) { stepEnt(e, dt, fx.pos.x - e.pos.x, fx.pos.z - e.pos.z, true); return; }
+  }
   const wr = ents[e.coverKey] || (e.key === 'd_db1' ? ents.o_wr1 : ents.o_wr2);
   if (!wr) { stepEnt(e, dt, 0, 0, false); return; }
   // man coverage: keep a cushion, stay on the upfield shoulder, then drive on the break
@@ -1695,13 +1766,13 @@ function throwTo(targetKey, power, drift) {
   // power meter: under power the ball dies short, over power it sails long
   let flight = d0;
   if (typeof power === 'number') {
-    const want = 6 + power * 46;
-    flight = want;
     const dirx = (lead.x - qb.pos.x), dirz = (lead.z - qb.pos.z);
     const dl = Math.hypot(dirx, dirz) || 1;
-    if (Math.abs(want - d0) > 0.6) {
-      lead = new THREE.Vector3(qb.pos.x + dirx / dl * want, 1.4, qb.pos.z + dirz / dl * want);
-    }
+    // the meter decides how far the ball carries down the line to him:
+    // under powered it dies short, over powered it sails past
+    const want = 6 + power * 46;
+    flight = want;
+    lead = new THREE.Vector3(qb.pos.x + dirx / dl * want, 1.35, qb.pos.z + dirz / dl * want);
   }
   // pressure on the throw: a hand in the face pulls it off line
   let press = 0;
@@ -1747,6 +1818,7 @@ function findCarrier() {
 
 function stepBall(dt) {
   const b = S.ball;
+  for (const k in ents) { const e = ents[k]; if (e.laneCd > 0) e.laneCd -= dt; }
   if (b.mode === 'flight') {
     b.t += dt;
     const u = clamp(b.t / b.dur, 0, 1);
@@ -1757,7 +1829,22 @@ function stepBall(dt) {
     b.spin = (b.spin || 0) + dt * 26;
     ballMesh.lookAt(b.to.x, b.pos.y, b.to.z);
     ballMesh.rotateZ(b.spin);
-    if (u >= 1) resolveThrow();
+    if (u >= 1) { resolveThrow(); return; }
+    laneCheck();
+    // caught in stride: if he is under it while it is still travelling, that is a catch
+    if (!throwResolved && u > 0.25 && b.pos.y < 2.6) {
+      const tgt = ents[b.targetKey];
+      if (tgt && tgt.downT <= 0 && dist2d(tgt.pos, b.pos) < 1.35) {
+        throwResolved = true;
+        for (const kk in ents) ents[kk].hasBall = false;
+        tgt.hasBall = true; S.carrierKey = tgt.key;
+        b.mode = 'held'; b.pos.set(tgt.pos.x, 1.35, tgt.pos.z);
+        playCatch(tgt); sfx.catchIt();
+        callout('CAUGHT', '#9ee6ff');
+        if (S.poss === 'me') S.ctrl = tgt.key;
+        for (const k in ents) { if (k.indexOf('d_') === 0) ents[k].reactT = 0.35; }
+      }
+    }
     return;
   }
   if (b.mode === 'snapping') {
@@ -1809,6 +1896,44 @@ function stepBall(dt) {
 }
 
 let throwResolved = false;
+// while the ball is in the air, anyone the line passes through gets a shot at it
+function laneCheck() {
+  const b = S.ball;
+  if (b.mode !== 'flight' || throwResolved) return;
+  const u = clamp(b.t / b.dur, 0, 1);
+  if (u < 0.12) return;
+  const p = b.pos;
+  for (const k in ents) {
+    if (k.indexOf('d_') !== 0) continue;
+    const e = ents[k];
+    if (e.downT > 0 || e.laneCd > 0) continue;
+    if (dist2d(e.pos, p) > 1.55) continue;
+    // he has to get a hand up: height decides it, a low ball is easier to bat
+    const reach = 1.9 + (e.build === 'ol' ? 0.15 : 0);
+    if (p.y > reach + 0.5) continue;
+    e.laneCd = 1.2;
+    const pInt = clamp(0.34 - Math.min(0.18, dist2d(e.pos, p) * 0.12), 0.1, 0.34);
+    if (Math.random() < pInt) {
+      throwResolved = true;
+      for (const kk in ents) ents[kk].hasBall = false;
+      e.hasBall = true; S.carrierKey = k;
+      S.ball.mode = 'held'; S.ball.pos.set(e.pos.x, 1.35, e.pos.z);
+      playCatch(e);
+      callout('INTERCEPTED', '#8fbaff');
+      S.phase = 'dead'; S.ball.mode = 'dead';
+      turnoverAt(e.pos.z);
+      return;
+    }
+    // batted down
+    throwResolved = true;
+    S.ball.mode = 'loose';
+    S.ball.vel.set((Math.random() - 0.5) * 4, 2.4, (Math.random() - 0.5) * 4);
+    callout('BATTED DOWN', '#ffd07a');
+    endPlay(S.los, true);
+    return;
+  }
+}
+
 function resolveThrow() {
   if (throwResolved) return;
   throwResolved = true;
@@ -1838,7 +1963,12 @@ function resolveThrow() {
       best = tgt.e; isDef = false; bestD = tgt.d;
     } else if (tgt && def) {
       // contested: it goes up for grabs, the closer man wins more of them
-      const pTgt = clamp(0.5 + (def.d - tgt.d) * 0.85, 0.18, 0.9);
+      // a receiver arriving at speed has the edge on a flat footed defender,
+      // and a man who had to lay out for it gives the ball up more often
+      const tSpd = Math.hypot(tgt.e.vel.x, tgt.e.vel.z);
+      let pTgt = clamp(0.5 + (def.d - tgt.d) * 0.85 + Math.min(0.14, tSpd * 0.016), 0.18, 0.92);
+      if (tgt.e.animDiveCatch > 0) pTgt -= 0.10;
+      if (def.e.animDiveCatch > 0) pTgt += 0.10;
       if (Math.random() < pTgt) { best = tgt.e; isDef = false; bestD = tgt.d; }
       else { best = def.e; isDef = true; bestD = def.d; }
     } else {
@@ -2438,6 +2568,18 @@ function frame(now) {
     acc -= 1/60; steps++;
   }
   if (steps >= 5) acc = 0;
+  // pocket pressure bar: fills as bodies close on the quarterback
+  if (S.running && S.phase === 'live' && S.poss === 'me') {
+    const p = pocketPressure();
+    if (p > 0.02) {
+      el('presWrap').style.opacity = '1';
+      el('presFill').style.width = (p * 100).toFixed(0) + '%';
+    } else {
+      el('presWrap').style.opacity = '0';
+    }
+  } else if (S.running) {
+    el('presWrap').style.opacity = '0';
+  }
   if (S.msgT > 0) { S.msgT -= dtReal; if (S.msgT <= 0) el('msg').classList.remove('on'); }
   renderer.render(scene, cam);
   requestAnimationFrame(frame);
