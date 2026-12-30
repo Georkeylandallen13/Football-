@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1110 AUDIBLE</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1111 RULES</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -292,6 +292,7 @@ const S = {
   down: 1, toGo: 10, los: 70,
   score: { me: 0, opp: 0 },
   clock: 40,
+  clockStop: 0,
   carrierKey: null,
   throwTarget: null,
   ball: { mode: 'held', pos: new THREE.Vector3(), vel: new THREE.Vector3(),
@@ -2174,6 +2175,7 @@ function snapBall() {
 
 function endPlay(spotZ, incomplete) {
   if (S.phase !== 'live') return;
+  if (incomplete) S.clockStop = 1.1;
   S.phase = 'dead';
   S.ball.mode = 'dead';
   const gain = spotZ - S.los;
@@ -2342,7 +2344,8 @@ function ctrlDefender() {
 }
 
 function tick(dt) {
-  S.clock = Math.max(0, S.clock - dt);
+  if (S.clockStop > 0) { S.clockStop = Math.max(0, S.clockStop - dt); }
+  else S.clock = Math.max(0, S.clock - dt);
   setHud();
   if (S.phase === 'pre') {
     if (S.stage === 'set') {
@@ -2472,6 +2475,16 @@ function tick(dt) {
         }
       }
       if (S.phase === 'live' && car.pos.z >= Z1 - 0.3) endPlay(Z1, false);
+    }
+    if (S.phase === 'live') {
+      // a man who touches the paint is down where he stepped out
+      const c2 = findCarrier();
+      if (c2 && Math.abs(c2.pos.x) >= HW - 1.05) {
+        S.clockStop = 1.1;
+        const spot = clamp(c2.pos.z, Z0, Z1);
+        endPlay(spot, false);
+        callout('OUT OF BOUNDS', '#cfe0ff');
+      }
     }
     if (S.phase === 'pre' && S.clock <= 0) {
       // clock only runs you out of time before the snap, never mid play
