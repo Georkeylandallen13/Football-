@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1115 ANCHOR</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1116 CAMERA</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -343,8 +343,8 @@ function skyTexture() {
   return t;
 }
 scene.background = skyTexture();
-scene.fog = new THREE.Fog(0x93a0a8, 210, 430);
-const cam = new THREE.PerspectiveCamera(52, innerWidth/innerHeight, 0.4, 600);
+scene.fog = new THREE.Fog(0x9fb0bd, 55, 280);
+const cam = new THREE.PerspectiveCamera(68, innerWidth/innerHeight, 0.4, 600);
 
 const hemi = new THREE.HemisphereLight(0xc6dcff, 0x3d5438, 1.16);
 scene.add(hemi);
@@ -2679,14 +2679,14 @@ function placeCamera(dt) {
   // while the ball is up, split the frame between the thrower and the ball
   let z = focus ? focus.pos.z : S.los;
   let x = focus ? focus.pos.x : 0;
-  let lookZ = z + 8.5, lookX = x * 0.5, height = 9.9, back = 16.2;
+  let lookZ = z + 6.2, lookX = x * 0.5, height = 6.4, back = 12.6;
   if (flying) {
     const bz = S.ball.pos.z, bx = S.ball.pos.x;
     z = (z + bz) * 0.5;
     x = (x + bx) * 0.5;
     const span = Math.abs(bz - (focus ? focus.pos.z : bz));
-    height = 9.9 + Math.min(5.4, span * 0.26);
-    back = 16.2 + Math.min(7, span * 0.32);
+    height = 6.4 + Math.min(4.2, span * 0.22);
+    back = 12.6 + Math.min(6, span * 0.3);
     lookZ = (focus ? focus.pos.z : z) * 0.35 + bz * 0.65 + 4;
     lookX = (focus ? focus.pos.x : 0) * 0.35 + bx * 0.65;
   } else if (S.phase === 'live' && focus) {
@@ -2695,13 +2695,13 @@ function placeCamera(dt) {
     const span = Math.hypot(bx - focus.pos.x, bz - focus.pos.z);
     lookX = (focus.pos.x * 0.62 + bx * 0.38);
     lookZ = (focus.pos.z * 0.62 + bz * 0.38) + 8.2;
-    height = 9.6 + Math.min(3.2, span * 0.2);
-    back = 15.6 + Math.min(4, span * 0.24);
+    height = 6.2 + Math.min(2.6, span * 0.18);
+    back = 12.2 + Math.min(3.4, span * 0.22);
     // lean into the direction of travel
     lookZ += clamp(focus.vel.z * 0.22, -2.2, 3.4);
     lookX += clamp(focus.vel.x * 0.22, -2.2, 2.2);
   }
-  const want = new THREE.Vector3(x * 0.5, height, clamp(z - back, Z0 - 18, Z1 + 8));
+  const want = new THREE.Vector3(x * 0.62 + 2.4, height, clamp(z - back, Z0 - 18, Z1 + 8));
   camPos.lerp(want, Math.min(1, dt * 3.6));
   cam.position.copy(camPos);
   if (camShake > 0.001) {
@@ -2717,8 +2717,8 @@ function placeCamera(dt) {
     const k = S.fovKick * S.fovKick;
     const f = 52 - 3.2 * k;
     if (Math.abs(cam.fov - f) > 0.01) { cam.fov = f; cam.updateProjectionMatrix(); }
-  } else if (Math.abs(cam.fov - 52) > 0.02) {
-    cam.fov = 52; cam.updateProjectionMatrix();
+  } else if (Math.abs(cam.fov - 68) > 0.02) {
+    cam.fov = 68; cam.updateProjectionMatrix();
   }
   updCarrierMark(performance.now() * 0.001);
   sun.position.set(x * 0.3 + 40, 90, z - 32);
