@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1124 CHASE</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1126 POCKET</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1773,7 +1773,8 @@ function aiDefender(e, dt, carrier) {
     stepEnt(e, dt, (e.biteX || 0) * 0.9, (e.biteZ || 0) * 0.9, false);
     return;
   }
-  if (carrier && !qbHolding) {
+  const qbHeld = carrier && carrier.key === 'o_qb' && S.ball.mode === 'held';
+  if (carrier && !qbHolding && !(qbHeld && e.coverKey)) {
     // pursuit: cut the angle to where he will be, and go flat out when he is running
     const d = dist2d(e.pos, carrier.pos);
     const carSpd = Math.hypot(carrier.vel.x, carrier.vel.z);
@@ -1896,6 +1897,18 @@ function aiRusher(e, dt, carrier) {
     e.vel.x *= 0.9; e.vel.z *= 0.9;
     return;
   }
+  // once he is the man with the ball, run him down directly. easing in on the
+  // momentum sim let a running qb stay three yards clear all the way to the endzone
+  if (carrier && d < 9) {
+    const dx2 = tgt.pos.x - e.pos.x, dz2 = tgt.pos.z - e.pos.z;
+    const dd2 = Math.hypot(dx2, dz2) || 0.0001;
+    const st = Math.min(dd2, 13.4 * dt);
+    e.pos.x += dx2 / dd2 * st; e.pos.z += dz2 / dd2 * st;
+    e.vel.x = dx2 / dd2 * 13.4; e.vel.z = dz2 / dd2 * 13.4;
+    e.group.position.set(e.pos.x, 0, e.pos.z);
+    if (typeof e.faceTo === 'function') e.faceTo(e.vel.x, e.vel.z);
+    return;
+  }
   stepEnt(e, dt, tgt.pos.x - e.pos.x, tgt.pos.z - e.pos.z, d > 3.5);
 }
 
@@ -1906,6 +1919,9 @@ function throwTo(targetKey, power, drift) {
   if (S.phase !== 'live' || S.ball.mode !== 'held') return;
   if (!qb.hasBall) return;                 // the ball has already left his hands
   if (S.ball.thrown) return;               // one throw per down
+  // past the line of scrimmage he is a runner, not a passer. this was the free
+  // touchdown: scramble 10 yards, then bomb it to a receiver nobody was covering
+  if (qb.pos.z > S.los + 0.3) return;
   const from = new THREE.Vector3(qb.pos.x, 1.9, qb.pos.z);
   const d0 = Math.hypot(t.pos.x - qb.pos.x, t.pos.z - qb.pos.z);
   const dur = clamp(d0 / 28, 0.35, 1.7);
@@ -2628,6 +2644,8 @@ function tick(dt) {
     }
     stepBall(dt);
     const car = findCarrier();
+    if (window.__d4) { let nd=99,nk='-'; for (const k in ents){ if(k.indexOf('d_')!==0) continue; const dd=dist2d(ents[k].pos,(car||{pos:{x:0,z:0}}).pos); if(dd<nd){nd=dd;nk=k;} }
+      window.__d4.push([car?car.key:'-', Math.round((car||{pos:{z:0}}).pos.z), +Math.hypot((car||{vel:{x:0,z:0}}).vel.x||0,(car||{vel:{x:0,z:0}}).vel.z||0).toFixed(1), +nd.toFixed(1), nk]); }
     if (car && car.key.indexOf('o_') === 0) {
       const qbStillHome = car.key === 'o_qb' && car.pos.z <= S.los + 0.6;
       for (const k in ents) {
@@ -2638,8 +2656,10 @@ function tick(dt) {
         const airOver = car.jumpY > 0.32;
         // this used to be true for every carrier once the snap was half a second old,
         // so no defender could ever make a tackle: that is why every catch ran 40 yards
-        const guard = car.key === 'o_qb' && S.snapT <= 0.55;
-        if (!guard && dist2d(dfe.pos, car.pos) < (airOver ? 1.05 : 1.15)) {
+        // the pocket has to hold long enough for a throw. inside this he cannot be
+        // sacked, which is what gave the qb his ~2s
+        const guard = car.key === 'o_qb' && S.playT < 1.5 && car.pos.z <= S.los + 3.2;
+        if (!guard && dist2d(dfe.pos, car.pos) < (airOver ? 1.05 : 1.6)) {
           // a runner with the ball in his hands can shrug one off
           const breakChance = car.build === 'ol' ? 0.28 : (car.build === 'wr' ? 0.1 : 0.16);
           if (car.key === S.ctrl && car.vel.length && Math.hypot(car.vel.x, car.vel.z) > 7.2 && Math.random() < breakChance) {
@@ -2716,7 +2736,9 @@ function aiQb(qb, dt) {
   } else {
     stepEnt(qb, dt, 0, 0.2, false);
   }
-  if (qb.think > 0.75) {
+  // coverage men stay attached while the qb still has it, even once he is past the
+  // line. before this they all chased him and left every receiver alone downfield
+  if (qb.think > 0.75 && qb.pos.z <= S.los + 0.3) {
     const opts = ['o_wr1', 'o_wr2', 'o_wr3', 'o_te', 'o_rb'].map(function(k){
       const w = ents[k];
       if (!w) return null;
@@ -2728,8 +2750,8 @@ function aiQb(qb, dt) {
     // throw when a man is open, and always check it down rather than eat the ball
     if (opts.length) {
       const best = opts[0];
-      const need = best.depth > 12 ? 1.5 : 0.95;
-      if (best.open > need || qb.think > 1.45) {
+      const need = best.depth > 12 ? 0.85 : 0.45;
+      if (best.open > need || qb.think > 1.75) {
         throwTo(best.k); qb.think = 0;
         return;
       }
