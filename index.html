@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1118 COVER</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1119 LOCK</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1144,7 +1144,7 @@ function stepEnt(e, dt, dirX, dirZ, sprint) {
   if (e.moveCd > 0) e.moveCd -= dt;
   const mass = e.build === 'ol' ? 0.82 : e.build === 'wr' ? 1.06 : 1.0;
   const base = 7.4 * mass;
-  const sp = (sprint ? 10.6 * mass : base) * (e.coverKey && e.key.indexOf('d_') === 0 ? 1.08 : 1);
+  const sp = (sprint ? 10.6 * mass : base) * (e.coverKey && e.key.indexOf('d_') === 0 ? 1.15 : 1);
   const len = Math.hypot(dirX, dirZ);
   let tx = 0, tz = 0;
   if (len > 0.001) { tx = dirX / len * sp; tz = dirZ / len * sp; }
@@ -1809,14 +1809,16 @@ function aiDefender(e, dt, carrier) {
       return;
     }
   }
-  if (performance.now() - snapAt < 400) {
+  if (S.playT < 0.4) {
     // pre snap: he reads down and distance and creeps up on a run down
     const runDown = S.down >= 3 && S.toGo <= 2;
     const creep = runDown ? 1.5 : 0.25;
     stepEnt(e, dt, 0, -creep, false);
     return;
   }
-  if (S.playCat === 'run' && !e.zone && performance.now() - snapAt > 700) {
+  // downhill only once the ball has actually been handed off. before that it was a
+  // free release for every receiver on a run call
+  if (S.playCat === 'run' && !e.zone && S.playT > 0.7 && carrier && carrier.key === 'o_rb') {
     // run read: safeties and corners come downhill to the ball
     const fx = ents.o_rb || ents.o_qb;
     if (fx) { stepEnt(e, dt, fx.pos.x - e.pos.x, fx.pos.z - e.pos.z, true); return; }
@@ -1829,7 +1831,7 @@ function aiDefender(e, dt, carrier) {
       if (ents[k].pos.z > dz2) { dz2 = ents[k].pos.z; deep = ents[k]; }
     }
     if (deep) {
-      const tx2 = deep.pos.x * 0.75, tz2 = deep.pos.z + 4.5;
+      const tx2 = deep.pos.x * 0.8, tz2 = deep.pos.z + 6.5;
       stepEnt(e, dt, tx2 - e.pos.x, tz2 - e.pos.z, true);
       return;
     }
@@ -1838,13 +1840,21 @@ function aiDefender(e, dt, carrier) {
   if (!wr) { stepEnt(e, dt, 0, 0, false); return; }
   // man coverage: keep a cushion, stay on the upfield shoulder, then drive on the break
   // shadow him: on his hip, not trailing the route from three yards away
-  const aimX = wr.pos.x + (wr.vel.x || 0) * 0.12;
-  const aimZ = wr.pos.z + (wr.vel.z || 0) * 0.12;
+  // run to where he is going, not where he is: aiming at his feet meant the back
+  // overshot him and then had to turn round while the route ran on
+  const leadT = 0.34;
+  const aimX = wr.pos.x + (wr.vel.x || 0) * leadT;
+  const aimZ = wr.pos.z + (wr.vel.z || 0) * leadT;
   const dx = aimX - e.pos.x, dz = aimZ - e.pos.z;
   const dd = Math.hypot(dx, dz);
-  const gap = dd;
-  // sprint to close, then stay attached at a step and a half
-  stepEnt(e, dt, dx, dz, gap > (wr.routeDone ? 1.2 : 2.2));
+  // cover him directly: the momentum sim cannot turn a back who is already running
+  // the wrong way, and that is what left every route open
+  const maxStep = 11.4 * dt;
+  const k3 = Math.min(1, dd > 0.001 ? maxStep / dd : 0);
+  e.pos.x += dx * k3; e.pos.z += dz * k3;
+  e.vel.x = dx * k3 / Math.max(dt, 0.0001); e.vel.z = dz * k3 / Math.max(dt, 0.0001);
+  e.group.position.set(e.pos.x, 0, e.pos.z);
+  if (typeof e.faceTo === 'function') e.faceTo(e.vel.x, e.vel.z);
 }
 
 let snapAt = 0;
@@ -2365,6 +2375,7 @@ function flipPossession(los) {
 function newPlay() {
   S.phase = 'pre';
   S.setT = 0;
+  S.playT = 0;
   const w = el('wipe');
   if (w) { w.classList.add('on'); setTimeout(function(){ w.classList.remove('on'); }, 240); }
   if (S.poss !== 'me') {
@@ -2530,6 +2541,7 @@ function tick(dt) {
       }
     }
     if (S.snapT > 0) S.snapT = Math.max(0, S.snapT - dt);
+    S.playT = (S.playT || 0) + dt;
     const carrier = findCarrier();
     const humanOff = S.poss === 'me';
     if (window.__dbg2) { window.__dbg2.push(['live', S.poss, !!carrier, Object.keys(ents).length]); }
@@ -2556,6 +2568,14 @@ function tick(dt) {
       }
     }
     resolveCollisions();
+    // nobody on a football field runs 36 mph. a receiver at 16 m/s could not be
+    // covered by anything, which is where the free touchdowns came from
+    for (const k in ents) {
+      const e = ents[k];
+      const sp2 = Math.hypot(e.vel.x, e.vel.z);
+      const cap = e.coverKey && k.indexOf('d_') === 0 ? 12.2 : 10.6;
+      if (sp2 > cap) { const f2 = cap / sp2; e.vel.x *= f2; e.vel.z *= f2; }
+    }
     stepBall(dt);
     const car = findCarrier();
     if (car && car.key.indexOf('o_') === 0) {
