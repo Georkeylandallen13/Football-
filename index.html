@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1116 CAMERA</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1117 PLAY</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1810,28 +1810,56 @@ function aiDefender(e, dt, carrier) {
     const fx = ents.o_rb || ents.o_qb;
     if (fx) { stepEnt(e, dt, fx.pos.x - e.pos.x, fx.pos.z - e.pos.z, true); return; }
   }
+  // one man plays deep: he is the answer to the bomb, so a streak is not a free score
+  if (e.key === 'd_db3' && carrier && carrier.key === 'o_qb') {
+    let deep = null, dz2 = -1e9;
+    for (const k in ents) {
+      if (k.indexOf('o_wr') !== 0 && k !== 'o_te') continue;
+      if (ents[k].pos.z > dz2) { dz2 = ents[k].pos.z; deep = ents[k]; }
+    }
+    if (deep) {
+      const tx2 = deep.pos.x * 0.75, tz2 = deep.pos.z + 4.5;
+      stepEnt(e, dt, tx2 - e.pos.x, tz2 - e.pos.z, true);
+      return;
+    }
+  }
   const wr = ents[e.coverKey] || (e.key === 'd_db1' ? ents.o_wr1 : ents.o_wr2);
   if (!wr) { stepEnt(e, dt, 0, 0, false); return; }
   // man coverage: keep a cushion, stay on the upfield shoulder, then drive on the break
-  const cushion = wr.routeDone ? 0.9 : 3.0;
-  const aimX = wr.pos.x + (wr.vel.x || 0) * 0.22;
-  const aimZ = wr.pos.z + cushion;
+  // shadow him: on his hip, not trailing the route from three yards away
+  const aimX = wr.pos.x + (wr.vel.x || 0) * 0.12;
+  const aimZ = wr.pos.z + (wr.vel.z || 0) * 0.12;
   const dx = aimX - e.pos.x, dz = aimZ - e.pos.z;
   const dd = Math.hypot(dx, dz);
-  // close the gap with intent: sprint when he is more than a step behind the play
-  stepEnt(e, dt, dx, dz, dd > 2.6 || wr.routeDone);
+  const gap = dd;
+  // sprint to close, then stay attached at a step and a half
+  stepEnt(e, dt, dx, dz, gap > (wr.routeDone ? 1.2 : 2.2));
 }
 
 let snapAt = 0;
 function aiRusher(e, dt, carrier) {
-  if (window.__rushDbg) window.__rushDbg.push([e.key, +e.pos.z.toFixed(1), carrier?carrier.key:null, +S.snapT.toFixed(2), S.ball.mode]);
   if (e.rushT === undefined) e.rushT = 0;
   e.rushT += dt;
   const qb = ents.o_qb;
   const tgt = carrier || (S.ball.mode === 'held' ? qb : null);
   if (!tgt) { stepEnt(e, dt, 0, 0, false); return; }
   if (e.rushT < 0.45) { stepEnt(e, dt, 0, -0.2, false); return; }
+  // a blocker in his lap slows him to a wrestle: the pocket has to hold long enough
+  // for a pass to actually come out, which is about 2.5 seconds
+  let held = false;
+  for (const k in ents) {
+    if (k.indexOf('o_ol') !== 0 && k !== 'o_te') continue;
+    if (dist2d(ents[k].pos, e.pos) < 1.25) { held = true; break; }
+  }
   const d = dist2d(e.pos, tgt.pos);
+  if (held && e.rushT < 2.2) {
+    // grinding against the block, only gaining a little ground
+    const dx = (tgt.pos.x - e.pos.x), dz = (tgt.pos.z - e.pos.z);
+    const l = Math.max(0.001, Math.hypot(dx, dz));
+    stepEnt(e, dt, dx / l * 0.12, dz / l * 0.12, false);
+    e.vel.x *= 0.9; e.vel.z *= 0.9;
+    return;
+  }
   stepEnt(e, dt, tgt.pos.x - e.pos.x, tgt.pos.z - e.pos.z, d > 3.5);
 }
 
@@ -2251,7 +2279,7 @@ function afterPlay() {
   if (S.los >= Z1 - 0.6) { touchdown(); return; }
   if (S.down > 4) { turnoverOnDowns(); return; }
   if (S.toGo <= 0) {
-    S.down = 1; S.toGo = Math.min(10, Z1 - S.los);
+    S.down = 1; S.toGo = Math.max(1, Math.min(10, Z1 - S.los));
     callout('1ST DOWN', '#ffd76a');
     bigBanner('1ST DOWN', 'FIRST AND ' + (S.toGo >= 10 ? 'TEN' : String(Math.max(1, Math.round(S.toGo)))));
   }
@@ -2259,6 +2287,8 @@ function afterPlay() {
 }
 
 function touchdown() {
+  // a score starts a fresh series: without this the next play read 2nd and 30
+  S.down = 1; S.toGo = Math.min(10, Z1 - 70);
   S.score[S.poss] += 7;
   setHud();
   let scor = null;
@@ -2309,6 +2339,7 @@ function flipPossession(los) {
 
 function newPlay() {
   S.phase = 'pre';
+  S.setT = 0;
   const w = el('wipe');
   if (w) { w.classList.add('on'); setTimeout(function(){ w.classList.remove('on'); }, 240); }
   if (S.poss !== 'me') {
@@ -2412,18 +2443,22 @@ function tick(dt) {
   setHud();
   if (S.phase === 'pre') {
     if (S.stage === 'set') {
+      // a slow frame must not be able to jam the huddle: cap the step and
+      // force the snap if they take too long to get set
+      const dtt = Math.min(dt, 1 / 30);
+      S.setT = (S.setT || 0) + dt;
       let allSet = true;
       for (const k in ents) {
         const e = ents[k];
         if (k.indexOf('o_') !== 0 || !e.form) { animateEnt(e, dt); continue; }
         const dx = e.form.x - e.pos.x, dz = e.form.z - e.pos.z;
         const d = Math.hypot(dx, dz);
-        if (d > 0.85) {
+        if (d > 1.0) {
           allSet = false;
           // hurry back to the ball: they jog in fast, they do not need a full sprint sim
-          const sp = Math.min(d / Math.max(dt, 0.0001), 19);
+          const sp = Math.min(d / Math.max(dtt, 0.0001), 19);
           e.vel.x = (dx / d) * sp; e.vel.z = (dz / d) * sp;
-          e.pos.x += e.vel.x * dt; e.pos.z += e.vel.z * dt;
+          e.pos.x += e.vel.x * dtt; e.pos.z += e.vel.z * dtt;
         }
         else {
           e.pos.x = e.form.x; e.pos.z = e.form.z; e.vel.set(0, 0, 0);
@@ -2432,7 +2467,8 @@ function tick(dt) {
         animateEnt(e, dt);
       }
       resolveCollisions();
-      if (allSet) {
+      if (allSet || S.setT > 3) {
+        S.setT = 0;
         S.stage = 'ready';
         S.previewRoutes = true;
         drawRoutes();
@@ -2505,7 +2541,8 @@ function tick(dt) {
         // coverage men are looking at their receiver, not hunting the qb's back
         if (qbStillHome && dfe.coverKey && k !== 'd_rush' && k !== 'd_dl1' && k !== 'd_dl2') continue;
         const airOver = car.jumpY > 0.32;
-        if (dist2d(dfe.pos, car.pos) < (airOver ? 1.05 : 1.5)) {
+        const guard = S.snapT > 0.55 || car.key === 'o_qb';
+        if (!guard && dist2d(dfe.pos, car.pos) < (airOver ? 1.05 : 1.15)) {
           // a runner with the ball in his hands can shrug one off
           const breakChance = car.build === 'ol' ? 0.28 : (car.build === 'wr' ? 0.1 : 0.16);
           if (car.key === S.ctrl && car.vel.length && Math.hypot(car.vel.x, car.vel.z) > 7.2 && Math.random() < breakChance) {
@@ -2594,8 +2631,8 @@ function aiQb(qb, dt) {
     // throw when a man is open, and always check it down rather than eat the ball
     if (opts.length) {
       const best = opts[0];
-      const need = best.depth > 12 ? 1.8 : 1.2;
-      if (best.open > need || qb.think > 2.1) {
+      const need = best.depth > 12 ? 1.5 : 0.95;
+      if (best.open > need || qb.think > 1.45) {
         throwTo(best.k); qb.think = 0;
         return;
       }
