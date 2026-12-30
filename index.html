@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1123 SERIES</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1124 CHASE</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1793,6 +1793,18 @@ function aiDefender(e, dt, carrier) {
       e.biteT = 0.34;
       e.biteX = Math.sign(carrier.pos.x - e.pos.x) || 1;
       e.biteZ = 0.15;
+    }
+    // inside four yards he runs him down directly: the momentum step was letting a
+    // carrier who had a head start stay a forever half yard out of reach
+    if (d < 4) {
+      const cdx = carrier.pos.x - e.pos.x, cdz = carrier.pos.z - e.pos.z;
+      const cdd = Math.hypot(cdx, cdz) || 0.0001;
+      const st = Math.min(cdd, 12.2 * dt);
+      e.pos.x += cdx / cdd * st; e.pos.z += cdz / cdd * st;
+      e.vel.x = cdx / cdd * 12.2; e.vel.z = cdz / cdd * 12.2;
+      e.group.position.set(e.pos.x, 0, e.pos.z);
+      if (typeof e.faceTo === 'function') e.faceTo(e.vel.x, e.vel.z);
+      return;
     }
     stepEnt(e, dt, tx, tz, true);
     return;
