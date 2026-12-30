@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1121 TACKLE</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1123 SERIES</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1137,6 +1137,11 @@ function setHud() {
   if ((S.phase === 'pre' || S.phase === 'live') && !(S.toGo >= 1)) {
     S.down = 1; S.toGo = Math.max(1, Math.min(10, Z1 - S.los));
   }
+  // between plays the series has to be sane: no 5th down, no negative yards to go.
+  // whatever leaked in from a flipped turnover gets repaired before it is drawn
+  if (S.phase !== 'live' && !(S.toGo >= 1)) {
+    S.toGo = Math.max(1, Math.min(10, Z1 - S.los));
+  }
   const goalNow = (Z1 - S.los) <= S.toGo + 0.01 || S.toGo <= 0;
   el('downTxt').textContent = ord + ' & ' + (goalNow ? 'GOAL' : Math.ceil(S.toGo));
   const line = Math.round(S.los - Z0);
@@ -1615,7 +1620,7 @@ function routeFor(kind, los, side) {
   // these are real depths now, and nothing breaks past 22 yards
   const cap = function (pts) {
     return pts.map(function (p) {
-      return [clamp(p[0], -24, 24), Math.min(p[1], los + 22)];
+      return [clamp(p[0], -24, 24), Math.min(p[1], los + 18)];
     });
   };
   switch (kind) {
@@ -1906,7 +1911,10 @@ function throwTo(targetKey, power, drift) {
   const deepErr = Math.max(0, d0 - 12) * 0.12;
   const coverErr = covered < 3 ? (3 - covered) * 0.5 : 0;
   // the cpu arm is not a laser either, or it scores on every possession
-  const errAmt = deepErr + coverErr + (typeof power === 'number' ? 0 : 1.5);
+  // the cpu was hitting the deep ball clean every series, which is a touchdown
+  // every series. its arm falls apart past 15 yards now
+  const cpuDeep = (typeof power !== 'number' && d0 > 15) ? (d0 - 15) * 0.55 : 0;
+  const errAmt = deepErr + coverErr + cpuDeep + (typeof power === 'number' ? 0 : 1.2);
   if (errAmt > 0.01) {
     const aErr = Math.random() * Math.PI * 2;
     const offR = Math.random() * errAmt;
@@ -2313,6 +2321,7 @@ function endPlay(spotZ, incomplete) {
 
 function afterPlay() {
   if (S.phase !== 'dead') return;
+  if (S.turnPending) return;
   // the dead play watchdog and this both fire, so the same touchdown was being
   // scored again on a spot that never cleared
   if (S.scored) return;
@@ -2360,9 +2369,16 @@ function touchdown() {
 }
 
 function turnoverOnDowns() {
+  // the dead play watchdog could land on the same 4th down again and hand the ball
+  // straight back, so the turnover is only ever handed over once
+  if (S.turnPending) return;
+  S.turnPending = true;
   callout('TURNOVER ON DOWNS', '#8fbaff');
+  // the 900ms wait meant a repair pass could reset the down first and the hand
+  // over never happened at all. it is handed over now, right here
   // both sides attack the same end zone, so the ball goes back the other way
-  setTimeout(function(){ flipPossession(clamp(Z1 - S.los, Z0 + 2, Z1 - 2)); }, 900);
+  flipPossession(clamp(Z1 - S.los, Z0 + 2, Z1 - 2));
+  S.turnPending = false;
 }
 
 // interception or a loose ball picked off: the defense takes over, field flipped
@@ -2385,6 +2401,7 @@ function newPlay() {
   S.deadT = 0;
   S.playT = 0;
   S.scored = false;
+  S.turnPending = false;
   const w = el('wipe');
   if (w) { w.classList.add('on'); setTimeout(function(){ w.classList.remove('on'); }, 240); }
   if (S.poss !== 'me') {
@@ -2531,8 +2548,10 @@ function tick(dt) {
     for (const k in ents) animateEnt(ents[k], dt);
     placeCamera(dt);
     if (S.deadT > 4.2 && S.score.me < 21 && S.score.opp < 21) {
+      // this used to flip possession on its own, which stacked with the real
+      // turnover and gave the same team the ball back at a made up spot
       S.deadT = 0;
-      try { flipPossession(70); } catch (err) { try { newPlay(); } catch (e2) {} }
+      try { afterPlay(); } catch (err) { try { newPlay(); } catch (e2) {} }
     }
     return;
   }
