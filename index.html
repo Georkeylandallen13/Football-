@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1120 MARK</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1121 TACKLE</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1133,6 +1133,10 @@ function setHud() {
   el('sThem').textContent = S.score.opp;
   const d = S.down;
   const ord = d === 1 ? '1ST' : d === 2 ? '2ND' : d === 3 ? '3RD' : '4TH';
+  // a wasted series showed up as 1st and -30: no down is ever worth negative yards
+  if ((S.phase === 'pre' || S.phase === 'live') && !(S.toGo >= 1)) {
+    S.down = 1; S.toGo = Math.max(1, Math.min(10, Z1 - S.los));
+  }
   const goalNow = (Z1 - S.los) <= S.toGo + 0.01 || S.toGo <= 0;
   el('downTxt').textContent = ord + ' & ' + (goalNow ? 'GOAL' : Math.ceil(S.toGo));
   const line = Math.round(S.los - Z0);
@@ -2309,6 +2313,9 @@ function endPlay(spotZ, incomplete) {
 
 function afterPlay() {
   if (S.phase !== 'dead') return;
+  // the dead play watchdog and this both fire, so the same touchdown was being
+  // scored again on a spot that never cleared
+  if (S.scored) return;
   if (S.los >= Z1 - 0.6) { touchdown(); return; }
   if (S.down > 4) { turnoverOnDowns(); return; }
   if (S.toGo <= 0) {
@@ -2320,6 +2327,8 @@ function afterPlay() {
 }
 
 function touchdown() {
+  if (S.scored) return;
+  S.scored = true;
   // a score starts a fresh series: without this the next play read 2nd and 30
   S.down = 1; S.toGo = Math.min(10, Z1 - 70);
   S.score[S.poss] += 7;
@@ -2375,6 +2384,7 @@ function newPlay() {
   S.setT = 0;
   S.deadT = 0;
   S.playT = 0;
+  S.scored = false;
   const w = el('wipe');
   if (w) { w.classList.add('on'); setTimeout(function(){ w.classList.remove('on'); }, 240); }
   if (S.poss !== 'me') {
@@ -2595,7 +2605,9 @@ function tick(dt) {
         // coverage men are looking at their receiver, not hunting the qb's back
         if (qbStillHome && dfe.coverKey && k !== 'd_rush' && k !== 'd_dl1' && k !== 'd_dl2') continue;
         const airOver = car.jumpY > 0.32;
-        const guard = S.snapT > 0.55 || car.key === 'o_qb';
+        // this used to be true for every carrier once the snap was half a second old,
+        // so no defender could ever make a tackle: that is why every catch ran 40 yards
+        const guard = car.key === 'o_qb' && S.snapT <= 0.55;
         if (!guard && dist2d(dfe.pos, car.pos) < (airOver ? 1.05 : 1.15)) {
           // a runner with the ball in his hands can shrug one off
           const breakChance = car.build === 'ol' ? 0.28 : (car.build === 'wr' ? 0.1 : 0.16);
