@@ -241,7 +241,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1107 GAMEPLAY</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1108 BALL</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1776,12 +1776,15 @@ function throwTo(targetKey, power, drift) {
 
   // power meter: under power the ball dies short, over power it sails long
   let flight = d0;
+
   if (typeof power === 'number') {
     const dirx = (lead.x - qb.pos.x), dirz = (lead.z - qb.pos.z);
     const dl = Math.hypot(dirx, dirz) || 1;
-    // the meter decides how far the ball carries down the line to him:
-    // under powered it dies short, over powered it sails past
-    const want = 6 + power * 46;
+    // the meter is graded against the distance he actually is, so a miss is a
+    // ball a yard or two off his hands, not one fired twenty yards past him
+    const ideal = clamp((d0 - 6) / 46, 0.06, 1);
+    const off = (power - ideal) * 1.35;
+    const want = d0 * clamp(1 + off, 0.74, 1.19);
     flight = want;
     lead = new THREE.Vector3(qb.pos.x + dirx / dl * want, 1.35, qb.pos.z + dirz / dl * want);
   }
@@ -1955,7 +1958,7 @@ function resolveThrow() {
     if (e.downT > 0) continue;
     const d = dist2d(e.pos, b.pos);
     const isTgt = b.targetKey === k;
-    const reach = k.indexOf('d_') === 0 ? 2.3 : (isTgt ? 3.6 : 2.8);
+    const reach = k.indexOf('d_') === 0 ? 2.4 : (isTgt ? 3.7 : 2.8);
     if (d < reach) cands.push({ e: e, d: d, def: k.indexOf('d_') === 0, tgt: isTgt });
   }
   // whoever is closest, but a defender who is right there gets first claim
@@ -1980,8 +1983,28 @@ function resolveThrow() {
       let pTgt = clamp(0.5 + (def.d - tgt.d) * 0.85 + Math.min(0.14, tSpd * 0.016), 0.18, 0.92);
       if (tgt.e.animDiveCatch > 0) pTgt -= 0.10;
       if (def.e.animDiveCatch > 0) pTgt += 0.10;
-      if (Math.random() < pTgt) { best = tgt.e; isDef = false; bestD = tgt.d; }
-      else { best = def.e; isDef = true; bestD = def.d; }
+      const roll = Math.random();
+      if (roll < pTgt) {
+        // he got to it: but a ball arriving with a body on him can still come out
+        if (def.d < 1.35 && Math.random() < (tgt.e.animDiveCatch > 0 ? 0.3 : 0.17)) {
+          S.ball.mode = 'loose';
+          S.ball.vel.set((Math.random() - 0.5) * 4, 2.4, (Math.random() - 0.5) * 4);
+          S.fumbleLive = true;
+          callout('DROPPED IT', '#ffb27a');
+          return;
+        }
+        best = tgt.e; isDef = false; bestD = tgt.d;
+      } else if (roll < pTgt + 0.42) {
+        // neither man has it clean: the ball is knocked out, not picked
+        const ax2 = (def.e.pos.x - tgt.e.pos.x), az2 = (def.e.pos.z - tgt.e.pos.z);
+        const al2 = Math.hypot(ax2, az2) || 1;
+        S.ball.mode = 'loose';
+        S.ball.vel.set(ax2 / al2 * 5.5, 3.2, az2 / al2 * 5.5);
+        S.fumbleLive = true;
+        if (def.e) def.e.animCatch = Math.max(def.e.animCatch || 0, 0.6);
+        callout('DEFLECTED', '#cfe0ff');
+        return;
+      } else { best = def.e; isDef = true; bestD = def.d; }
     } else {
       const pick = cands[0];
       best = pick.e; isDef = pick.def; bestD = pick.d;
@@ -2009,12 +2032,13 @@ function resolveThrow() {
   }
   S.carrierKey = best.key;
   if (S.poss === 'me') S.ctrl = best.key;
-  // the defense has to transition from coverage to pursuit
+  // the defense has to transition from coverage to pursuit, and the far men take angles
   for (const k in ents) {
     if (k.indexOf('d_') !== 0) continue;
     const dfe = ents[k];
     const dd = dist2d(dfe.pos, best.pos);
-    if (dd < 6) dfe.reactT = 0.30 + Math.random() * 0.25;
+    dfe.reactT = dd < 6 ? 0.30 + Math.random() * 0.22 : 0.12 + Math.random() * 0.3;
+    dfe.pursuit = true;
   }
   callout('CAUGHT', '#7ff0a8');
 }
@@ -2566,14 +2590,14 @@ function placeCamera(dt) {
     lookX += clamp(focus.vel.x * 0.22, -2.2, 2.2);
   }
   const want = new THREE.Vector3(x * 0.5, height, clamp(z - back, Z0 - 18, Z1 + 8));
-  camPos.lerp(want, Math.min(1, dt * 5.4));
+  camPos.lerp(want, Math.min(1, dt * 3.6));
   cam.position.copy(camPos);
   if (camShake > 0.001) {
     camShake = Math.max(0, camShake - dt * 1.6);
     cam.position.x += (Math.random() - 0.5) * camShake * 0.5;
     cam.position.y += (Math.random() - 0.5) * camShake * 0.35;
   }
-  camLookV.lerp(new THREE.Vector3(lookX, 1.5, lookZ), Math.min(1, dt * 6.6));
+  camLookV.lerp(new THREE.Vector3(lookX, 1.5, lookZ), Math.min(1, dt * 4.2));
   cam.lookAt(camLookV);
   // a small fov punch when the ball is snapped, so the down has a beat to it
   if (S.fovKick > 0) {
