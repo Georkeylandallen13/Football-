@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1117 PLAY</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1118 COVER</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -978,6 +978,17 @@ function spawnEnts() {
   if (ents.d_db1) ents.d_db1.coverKey = 'o_wr1';
   if (ents.d_db2) ents.d_db2.coverKey = 'o_wr2';
   if (ents.d_db3) ents.d_db3.coverKey = 'o_wr3';
+  // line the coverage up across from his man, not wherever the spawn left him.
+  // from ten yards away and out of position he could never get near a route
+  for (const k2 of ['d_db1', 'd_db2', 'd_db3']) {
+    const db = ents[k2];
+    if (!db || !db.coverKey) continue;
+    const man = ents[db.coverKey];
+    if (!man) continue;
+    db.pos.x = clamp(man.pos.x * 0.92, -24, 24);
+    db.pos.z = S.los + (k2 === 'd_db3' ? 9 : 6.5);
+    db.group.position.set(db.pos.x, 0, db.pos.z);
+  }
 }
 
 // line of scrimmage + yellow first down line
@@ -1133,7 +1144,7 @@ function stepEnt(e, dt, dirX, dirZ, sprint) {
   if (e.moveCd > 0) e.moveCd -= dt;
   const mass = e.build === 'ol' ? 0.82 : e.build === 'wr' ? 1.06 : 1.0;
   const base = 7.4 * mass;
-  const sp = (sprint ? 10.6 * mass : base);
+  const sp = (sprint ? 10.6 * mass : base) * (e.coverKey && e.key.indexOf('d_') === 0 ? 1.08 : 1);
   const len = Math.hypot(dirX, dirZ);
   let tx = 0, tz = 0;
   if (len > 0.001) { tx = dirX / len * sp; tz = dirZ / len * sp; }
@@ -1882,6 +1893,18 @@ function throwTo(targetKey, power, drift) {
     covered = Math.min(covered, dist2d(ents[k].pos, t.pos));
   }
 
+  // arm error: a bomb is not a laser. it grows with distance and with a man on
+  // him, so deep shots come down incomplete instead of being free points
+  const deepErr = Math.max(0, d0 - 12) * 0.12;
+  const coverErr = covered < 3 ? (3 - covered) * 0.5 : 0;
+  const errAmt = deepErr + coverErr + (typeof power === 'number' ? 0 : 0.25);
+  if (errAmt > 0.01) {
+    const aErr = Math.random() * Math.PI * 2;
+    const offR = Math.random() * errAmt;
+    lead.x += Math.cos(aErr) * offR;
+    lead.z += Math.sin(aErr) * offR * 0.7;
+  }
+
   // power meter: under power the ball dies short, over power it sails long
   let flight = d0;
 
@@ -1956,7 +1979,9 @@ function stepBall(dt) {
     // caught in stride: if he is under it while it is still travelling, that is a catch
     if (!throwResolved && u > 0.25 && b.pos.y < 2.6) {
       const tgt = ents[b.targetKey];
-      if (tgt && tgt.downT <= 0 && dist2d(tgt.pos, b.pos) < 1.35) {
+      // the ball used to be caught simply by passing near a streaking receiver, which
+      // made every throw a completion. it has to come down in his hands now
+      if (tgt && tgt.downT <= 0 && dist2d(tgt.pos, b.pos) < 0.42) {
         throwResolved = true;
         for (const kk in ents) ents[kk].hasBall = false;
         tgt.hasBall = true; S.carrierKey = tgt.key;
@@ -2066,7 +2091,7 @@ function resolveThrow() {
     if (e.downT > 0) continue;
     const d = dist2d(e.pos, b.pos);
     const isTgt = b.targetKey === k;
-    const reach = k.indexOf('d_') === 0 ? 2.4 : (isTgt ? 3.7 : 2.8);
+    const reach = k.indexOf('d_') === 0 ? 2.4 : (isTgt ? 2.5 : 2.2);
     if (d < reach) cands.push({ e: e, d: d, def: k.indexOf('d_') === 0, tgt: isTgt });
   }
   // whoever is closest, but a defender who is right there gets first claim
