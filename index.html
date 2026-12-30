@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1112 DIVE</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1114 FLOW</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1760,6 +1760,34 @@ function aiDefender(e, dt, carrier) {
     stepEnt(e, dt, tx, tz, true);
     return;
   }
+  if (qbHolding && (e.key === 'd_rush' || e.key === 'd_dl1' || e.key === 'd_dl2')) {
+    // pass rush: get off the ball, take on the man in front, then go get him
+    const qb = ents.o_qb;
+    if (qb) {
+      let blocker = null, bd = 1e9;
+      for (const k in ents) {
+        if (k.indexOf('o_ol') !== 0 && k !== 'o_te') continue;
+        const b2 = ents[k];
+        const db2 = dist2d(b2.pos, e.pos);
+        if (db2 < 1.55 && db2 < bd) { bd = db2; blocker = b2; }
+      }
+      if (e.shedT === undefined) e.shedT = 0.45 + Math.random() * 0.55;
+      if (blocker) {
+        // engaged: he is held up, and his hands fight the blocker's chest
+        e.shedT -= dt;
+        if (e.shedT > 0) {
+          stepEnt(e, dt, (blocker.pos.x - e.pos.x) * 0.6, (0.35 + Math.random() * 0.2), false);
+          return;
+        }
+        // shed: one arm through, he is past
+        e.shedT = 999;
+        stepEnt(e, dt, qb.pos.x - e.pos.x, qb.pos.z - e.pos.z, true);
+        return;
+      }
+      stepEnt(e, dt, qb.pos.x - e.pos.x, qb.pos.z - e.pos.z, true);
+      return;
+    }
+  }
   if (performance.now() - snapAt < 400) {
     // pre snap: he reads down and distance and creeps up on a run down
     const runDown = S.down >= 3 && S.toGo <= 2;
@@ -1786,10 +1814,14 @@ function aiDefender(e, dt, carrier) {
 
 let snapAt = 0;
 function aiRusher(e, dt, carrier) {
-  if (performance.now() - snapAt < 500) { stepEnt(e, dt, 0, 0.15, false); return; }
-  const tgt = carrier || (S.ball.mode === 'held' ? ents.o_qb : null);
-  if (!tgt) { stepEnt(e, dt, 0, 0.4, false); return; }
-  stepEnt(e, dt, tgt.pos.x - e.pos.x, tgt.pos.z - e.pos.z, dist2d(e.pos, tgt.pos) > 4);
+  if (e.rushT === undefined) e.rushT = 0;
+  e.rushT += dt;
+  const qb = ents.o_qb;
+  const tgt = carrier || (S.ball.mode === 'held' ? qb : null);
+  if (!tgt) { stepEnt(e, dt, 0, 0, false); return; }
+  if (e.rushT < 0.45) { stepEnt(e, dt, 0, 0.2, false); return; }
+  const d = dist2d(e.pos, tgt.pos);
+  stepEnt(e, dt, tgt.pos.x - e.pos.x, tgt.pos.z - e.pos.z, d > 3.5);
 }
 
 function throwTo(targetKey, power, drift) {
@@ -2191,6 +2223,7 @@ function snapBall() {
 
 function endPlay(spotZ, incomplete) {
   if (S.phase !== 'live') return;
+
   if (incomplete) S.clockStop = 1.1;
   S.phase = 'dead';
   S.ball.mode = 'dead';
@@ -2371,7 +2404,7 @@ function tick(dt) {
         if (k.indexOf('o_') !== 0 || !e.form) { animateEnt(e, dt); continue; }
         const dx = e.form.x - e.pos.x, dz = e.form.z - e.pos.z;
         const d = Math.hypot(dx, dz);
-        if (d > 0.28) {
+        if (d > 0.85) {
           allSet = false;
           // hurry back to the ball: they jog in fast, they do not need a full sprint sim
           const sp = Math.min(d / Math.max(dt, 0.0001), 19);
@@ -2450,9 +2483,12 @@ function tick(dt) {
     stepBall(dt);
     const car = findCarrier();
     if (car && car.key.indexOf('o_') === 0) {
+      const qbStillHome = car.key === 'o_qb' && car.pos.z <= S.los + 0.6;
       for (const k in ents) {
         if (k.indexOf('d_') !== 0) continue;
         const dfe = ents[k];
+        // coverage men are looking at their receiver, not hunting the qb's back
+        if (qbStillHome && dfe.coverKey && k !== 'd_rush' && k !== 'd_dl1' && k !== 'd_dl2') continue;
         const airOver = car.jumpY > 0.32;
         if (dist2d(dfe.pos, car.pos) < (airOver ? 1.05 : 1.5)) {
           // a runner with the ball in his hands can shrug one off
