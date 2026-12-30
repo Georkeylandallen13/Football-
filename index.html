@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1114 FLOW</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1115 ANCHOR</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1613,14 +1613,24 @@ function routeFor(kind, los, side) {
 function olBlock(e, dt) {
   // on a run the line has to get to the second level, not just hold the three rushers
   const runBlocking = S.playCat === 'run' || (findCarrier() && findCarrier().key !== 'o_qb');
-  let near = null, nd = 12;
+  // a lineman blocks the man in his gap, in front of him. he does not chase a corner
+  // across the field, which is what had the whole line running to the sideline
+  let near = null, nd = 6;
   for (const k in ents) {
     if (k.indexOf('d_') !== 0) continue;
     const dfe = ents[k];
     if (dfe.downT > 0) continue;
     const d = dist2d(dfe.pos, e.pos);
     if (!runBlocking && dfe.key !== 'd_rush' && dfe.key !== 'd_dl1' && dfe.key !== 'd_dl2') continue;
+    const dzf = dfe.pos.z - e.pos.z, dxf = Math.abs(dfe.pos.x - e.pos.x);
+    if (dzf < -1.2 || dxf > 4.5) continue;     // behind him, or outside his gap
     if (d < nd) { nd = d; near = dfe; }
+  }
+  if (!near && e.form) {
+    // nobody to hit: hold the gap he was given
+    const hx = e.form.x - e.pos.x, hz = (S.los + 0.6) - e.pos.z;
+    if (Math.hypot(hx, hz) > 0.5) stepEnt(e, dt, hx, hz, false);
+    return;
   }
   if (near) {
     const dx = near.pos.x - e.pos.x, dz = near.pos.z - e.pos.z;
@@ -1792,7 +1802,7 @@ function aiDefender(e, dt, carrier) {
     // pre snap: he reads down and distance and creeps up on a run down
     const runDown = S.down >= 3 && S.toGo <= 2;
     const creep = runDown ? 1.5 : 0.25;
-    stepEnt(e, dt, 0, creep, false);
+    stepEnt(e, dt, 0, -creep, false);
     return;
   }
   if (S.playCat === 'run' && !e.zone && performance.now() - snapAt > 700) {
@@ -1814,12 +1824,13 @@ function aiDefender(e, dt, carrier) {
 
 let snapAt = 0;
 function aiRusher(e, dt, carrier) {
+  if (window.__rushDbg) window.__rushDbg.push([e.key, +e.pos.z.toFixed(1), carrier?carrier.key:null, +S.snapT.toFixed(2), S.ball.mode]);
   if (e.rushT === undefined) e.rushT = 0;
   e.rushT += dt;
   const qb = ents.o_qb;
   const tgt = carrier || (S.ball.mode === 'held' ? qb : null);
   if (!tgt) { stepEnt(e, dt, 0, 0, false); return; }
-  if (e.rushT < 0.45) { stepEnt(e, dt, 0, 0.2, false); return; }
+  if (e.rushT < 0.45) { stepEnt(e, dt, 0, -0.2, false); return; }
   const d = dist2d(e.pos, tgt.pos);
   stepEnt(e, dt, tgt.pos.x - e.pos.x, tgt.pos.z - e.pos.z, d > 3.5);
 }
@@ -2361,20 +2372,23 @@ function resolveCollisions() {
       const skillB = b.role === 'wr' || b.role === 'rb' ? 0.34 : 0;
       const min = ra + rb + Math.max(skillA, skillB);
       if (d >= min) continue;
-      const overlap = (min - d) * 0.5;
+      const overlap = Math.min(0.03, (min - d) * 0.5);
       const nx = dx / d, nz = dz / d;
-      const ma = a.build === 'ol' ? 1.35 : a.build === 'wr' ? 0.85 : 1.0;
-      const mb = b.build === 'ol' ? 1.35 : b.build === 'wr' ? 0.85 : 1.0;
+      let ma = a.build === 'ol' ? 1.35 : a.build === 'wr' ? 0.85 : 1.0;
+      let mb = b.build === 'ol' ? 1.35 : b.build === 'wr' ? 0.85 : 1.0;
+      // he stands his ground: the pile does not slide the passer down the field
+      if (a.key === 'o_qb') ma = 14; if (b.key === 'o_qb') mb = 14;
       const wa = mb / (ma + mb), wb = ma / (ma + mb);
       a.pos.x -= nx * overlap * 2 * wa; a.pos.z -= nz * overlap * 2 * wa;
       b.pos.x += nx * overlap * 2 * wb; b.pos.z += nz * overlap * 2 * wb;
       // shoulder-to-shoulder shove, damped so it settles instead of jittering
       const rel = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
       if (rel < 0) {
-        const imp = rel * 0.35;
+        const imp = Math.max(-0.9, Math.min(0.9, rel * 0.35));
         a.vel.x += nx * imp * wa * 2; a.vel.z += nz * imp * wa * 2;
         b.vel.x -= nx * imp * wb * 2; b.vel.z -= nz * imp * wb * 2;
       }
+      a.pos.x = clamp(a.pos.x, -HW + 1, HW - 1); b.pos.x = clamp(b.pos.x, -HW + 1, HW - 1);
       a.group.position.copy(a.pos); b.group.position.copy(b.pos);
     }
   }
@@ -2457,6 +2471,7 @@ function tick(dt) {
     if (S.snapT > 0) S.snapT = Math.max(0, S.snapT - dt);
     const carrier = findCarrier();
     const humanOff = S.poss === 'me';
+    if (window.__dbg2) { window.__dbg2.push(['live', S.poss, !!carrier, Object.keys(ents).length]); }
     for (const k in ents) {
       const e = ents[k];
       if (k.indexOf('o_') === 0) {
@@ -2521,7 +2536,9 @@ function tick(dt) {
             callout('FUMBLE', '#ffd21e');
             S.fumbleLive = true;
           } else {
+            const wasQbHome = car.key === 'o_qb' && car.pos.z <= S.los + 0.4;
             endPlay(car.pos.z, false);
+            if (wasQbHome) callout('SACKED', '#ff8a5a');
           }
           break;
         }
