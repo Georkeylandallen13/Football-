@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1119 LOCK</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1120 MARK</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1144,7 +1144,7 @@ function stepEnt(e, dt, dirX, dirZ, sprint) {
   if (e.moveCd > 0) e.moveCd -= dt;
   const mass = e.build === 'ol' ? 0.82 : e.build === 'wr' ? 1.06 : 1.0;
   const base = 7.4 * mass;
-  const sp = (sprint ? 10.6 * mass : base) * (e.coverKey && e.key.indexOf('d_') === 0 ? 1.15 : 1);
+  const sp = (sprint ? 10.6 * mass : base) * (e.key.indexOf('d_') === 0 ? 1.12 : 1);
   const len = Math.hypot(dirX, dirZ);
   let tx = 0, tz = 0;
   if (len > 0.001) { tx = dirX / len * sp; tz = dirZ / len * sp; }
@@ -1607,16 +1607,23 @@ function playDown(e) { if (e) e.animDown = 1; }
 
 function routeFor(kind, los, side) {
   const x = side * 15;
+  // routes had receivers running 40 yards downfield, so any catch was a touchdown.
+  // these are real depths now, and nothing breaks past 22 yards
+  const cap = function (pts) {
+    return pts.map(function (p) {
+      return [clamp(p[0], -24, 24), Math.min(p[1], los + 22)];
+    });
+  };
   switch (kind) {
-    case 'slant':  return [[x * 0.9, los + 4], [side * 5, los + 10], [side * 1, los + 15]];
-    case 'out':    return [[x, los + 11], [side * 20, los + 13], [side * 24, los + 15]];
-    case 'post':   return [[x, los + 12], [side * 9, los + 26], [side * 3.5, los + 36]];
-    case 'streak': return [[x, los + 14], [side * 8, los + 30], [side * 7, los + 46]];
-    case 'curl':   return [[x, los + 15], [x, los + 6], [x * 0.9, los + 2]];
-    case 'drag':   return [[x, los + 6], [side * 6, los + 7], [-side * 14, los + 9]];
-    case 'flat':   return [[x, los + 4], [side * 22, los + 3], [side * 25, los + 8]];
-    case 'corner': return [[x, los + 14], [side * 11, los + 27], [side * 6, los + 40]];
-    default:       return [[x, los + 12], [x, los + 24], [x * 0.9, los + 34]];
+    case 'slant':  return cap([[x * 0.9, los + 3], [side * 5, los + 7], [side * 1, los + 10]]);
+    case 'out':    return cap([[x, los + 9], [side * 19, los + 10], [side * 23, los + 11]]);
+    case 'post':   return cap([[x, los + 9], [side * 9, los + 16], [side * 3.5, los + 21]]);
+    case 'streak': return cap([[x, los + 10], [side * 8, los + 17], [side * 7, los + 22]]);
+    case 'curl':   return cap([[x, los + 11], [x, los + 5], [x * 0.9, los + 1]]);
+    case 'drag':   return cap([[x, los + 5], [side * 6, los + 6], [-side * 14, los + 8]]);
+    case 'flat':   return cap([[x, los + 3], [side * 21, los + 2], [side * 24, los + 6]]);
+    case 'corner': return cap([[x, los + 10], [side * 11, los + 17], [side * 6, los + 21]]);
+    default:       return cap([[x, los + 9], [x, los + 15], [x * 0.9, los + 20]]);
   }
 }
 
@@ -1823,19 +1830,6 @@ function aiDefender(e, dt, carrier) {
     const fx = ents.o_rb || ents.o_qb;
     if (fx) { stepEnt(e, dt, fx.pos.x - e.pos.x, fx.pos.z - e.pos.z, true); return; }
   }
-  // one man plays deep: he is the answer to the bomb, so a streak is not a free score
-  if (e.key === 'd_db3' && carrier && carrier.key === 'o_qb') {
-    let deep = null, dz2 = -1e9;
-    for (const k in ents) {
-      if (k.indexOf('o_wr') !== 0 && k !== 'o_te') continue;
-      if (ents[k].pos.z > dz2) { dz2 = ents[k].pos.z; deep = ents[k]; }
-    }
-    if (deep) {
-      const tx2 = deep.pos.x * 0.8, tz2 = deep.pos.z + 6.5;
-      stepEnt(e, dt, tx2 - e.pos.x, tz2 - e.pos.z, true);
-      return;
-    }
-  }
   const wr = ents[e.coverKey] || (e.key === 'd_db1' ? ents.o_wr1 : ents.o_wr2);
   if (!wr) { stepEnt(e, dt, 0, 0, false); return; }
   // man coverage: keep a cushion, stay on the upfield shoulder, then drive on the break
@@ -1907,7 +1901,8 @@ function throwTo(targetKey, power, drift) {
   // him, so deep shots come down incomplete instead of being free points
   const deepErr = Math.max(0, d0 - 12) * 0.12;
   const coverErr = covered < 3 ? (3 - covered) * 0.5 : 0;
-  const errAmt = deepErr + coverErr + (typeof power === 'number' ? 0 : 0.25);
+  // the cpu arm is not a laser either, or it scores on every possession
+  const errAmt = deepErr + coverErr + (typeof power === 'number' ? 0 : 1.5);
   if (errAmt > 0.01) {
     const aErr = Math.random() * Math.PI * 2;
     const offR = Math.random() * errAmt;
@@ -2301,10 +2296,13 @@ function endPlay(spotZ, incomplete) {
   if (incomplete) S.clockStop = 1.1;
   S.phase = 'dead';
   S.ball.mode = 'dead';
-  const gain = spotZ - S.los;
+  // a spot on the far side of the field is nonsense: nothing loses 50 yards.
+  // whatever produced it, the ball is marked where it can actually be
+  const spot = clamp(spotZ, Math.max(Z0, S.los - 22), Z1 - 0.4);
+  const gain = spot - S.los;
   S.down++;
   S.toGo = S.toGo - gain;
-  S.los = clamp(spotZ, Z0, Z1);
+  S.los = spot;
   if (!incomplete && gain > 0.5) callout('GAIN ' + Math.round(gain), '#9ee6ff');
   setTimeout(afterPlay, 1100);
 }
@@ -2375,6 +2373,7 @@ function flipPossession(los) {
 function newPlay() {
   S.phase = 'pre';
   S.setT = 0;
+  S.deadT = 0;
   S.playT = 0;
   const w = el('wipe');
   if (w) { w.classList.add('on'); setTimeout(function(){ w.classList.remove('on'); }, 240); }
@@ -2515,6 +2514,16 @@ function tick(dt) {
     }
     el('btnAct').textContent = S.stage === 'ready' ? 'SNAP' : 'BREAK';
     placeCamera(dt);
+    return;
+  }
+  if (S.phase === 'dead') {
+    S.deadT = (S.deadT || 0) + dt;
+    for (const k in ents) animateEnt(ents[k], dt);
+    placeCamera(dt);
+    if (S.deadT > 4.2 && S.score.me < 21 && S.score.opp < 21) {
+      S.deadT = 0;
+      try { flipPossession(70); } catch (err) { try { newPlay(); } catch (e2) {} }
+    }
     return;
   }
   if (S.phase === 'kick') {
