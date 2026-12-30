@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1111 RULES</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1112 DIVE</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1405,7 +1405,13 @@ function animateEnt(e, dt) {
     trunkRX += u * 1.45;
     trunkY -= u * 0.72;
     armT[0] = -1.9; armT[1] = -1.9;
-    if (e.animDive <= 0) e.downT = 0.8;
+    if (e.animDive <= 0) {
+      e.downT = 0.8;
+      if (e.diveCarry) {
+        e.diveCarry = false;
+        if (S.phase === 'live') endPlay(clamp(e.pos.z, Z0, Z1), false);
+      }
+    }
   }
 
   // tackled: drop, slide, then push back up
@@ -1511,14 +1517,23 @@ function doSpin(e) {
 }
 function doDive(e) {
   if (!e || e.moveCd > 0) return;
-  e.moveCd = 1.1;
-  e.animDive = 0.6;
-  const c = findCarrier();
-  if (c) {
-    const dx = c.pos.x - e.pos.x, dz = c.pos.z - e.pos.z;
+  e.moveCd = 1.15;
+  e.animDive = 0.62;
+  const car = findCarrier();
+  if (car && e === car) {
+    // he has the ball: it is a dive forward, ball out in front, play dies where he lands
+    const f = Math.hypot(e.vel.x, e.vel.z) > 1.2 ? Math.atan2(e.vel.x, e.vel.z) : e.facing;
+    e.vel.x = Math.sin(f) * 13;
+    e.vel.z = Math.cos(f) * 13;
+    e.diveCarry = true;
+    say('DIVE', '#ffd479');
+    return;
+  }
+  if (car) {
+    const dx = car.pos.x - e.pos.x, dz = car.pos.z - e.pos.z;
     const l = Math.hypot(dx, dz) || 1;
-    e.vel.x = dx / l * 12;
-    e.vel.z = dz / l * 12;
+    e.vel.x = dx / l * 13;
+    e.vel.z = dz / l * 13;
   }
 }
 function audible() {
@@ -1539,7 +1554,8 @@ function audible() {
 function hurdlePress() {
   if (S.phase !== 'live') return;
   const car = findCarrier();
-  if (car) doHurdle(car);
+  if (!car) return;
+  if (input.sprint) doDive(car); else doHurdle(car);
 }
 function doHurdle(e) {
   if (!e) return;
