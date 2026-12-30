@@ -92,6 +92,10 @@
     width:60px;height:60px;font-size:11px}
   #btnE{right:calc(env(safe-area-inset-right) + 116px);bottom:calc(env(safe-area-inset-bottom) + 20px);
     width:62px;height:62px;font-size:10px}
+  #btnF{right:calc(env(safe-area-inset-right) + 16px);bottom:calc(env(safe-area-inset-bottom) + 196px);
+    width:60px;height:52px;font-size:9px;letter-spacing:.1em;
+    background:linear-gradient(180deg,rgba(24,38,58,.92),rgba(12,20,32,.94))}
+  #btnF.off{opacity:.32;pointer-events:none}
 
   #powSweet{position:absolute;top:0;height:100%;width:9px;margin-left:-4px;border-radius:2px;
     background:rgba(111,227,154,.85);box-shadow:0 0 6px rgba(111,227,154,.7)}
@@ -222,6 +226,7 @@
 <div class="btn" id="btnB">SPRINT</div>
 <div class="btn" id="btnD">JUKE</div>
 <div class="btn" id="btnE">HURDLE</div>
+<div class="btn" id="btnF">AUDIBLE</div>
 <div id="pow"><i id="powFill"></i><i id="powSweet"></i></div>
 <div id="plays">
   <div id="ptabs">
@@ -241,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1108 BALL</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1110 AUDIBLE</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1515,6 +1520,21 @@ function doDive(e) {
     e.vel.z = dz / l * 12;
   }
 }
+function audible() {
+  if (S.phase !== 'pre') return false;
+  if (S.poss !== 'me') return false;
+  if (S.stage !== 'ready') return false;
+  // hot route: everybody converts to a quick game, slants and a flat
+  const los = S.los;
+  if (ents.o_wr1) { ents.o_wr1.route = [[-12, los + 3], [-6, los + 7], [-1, los + 10]]; ents.o_wr1.routeT = 0; ents.o_wr1.routeDone = false; }
+  if (ents.o_wr2) { ents.o_wr2.route = [[12, los + 3], [6, los + 7], [1, los + 10]]; ents.o_wr2.routeT = 0; ents.o_wr2.routeDone = false; }
+  if (ents.o_wr3) { ents.o_wr3.route = [[-6, los + 2], [4, los + 3], [12, los + 4]]; ents.o_wr3.routeT = 0; ents.o_wr3.routeDone = false; }
+  if (ents.o_rb) { ents.o_rb.route = [[3, los - 1], [7, los + 1], [9, los + 3]]; ents.o_rb.routeT = 0; ents.o_rb.routeDone = false; }
+  S.playName = 'HOT ROUTE';
+  drawRoutes();
+  say('AUDIBLE', '#9ee6ff');
+  return true;
+}
 function hurdlePress() {
   if (S.phase !== 'live') return;
   const car = findCarrier();
@@ -2107,6 +2127,16 @@ function resolveKick() {
   }, 1200);
 }
 
+function menMoving() {
+  // the offense has to be set. defenders creep by design, so they do not count
+  for (const k in ents) {
+    if (k.indexOf('o_') !== 0) continue;
+    const e = ents[k]; if (!e) continue;
+    if (k === 'o_qb') continue;
+    if (Math.hypot(e.vel.x, e.vel.z) > 2.4) return true;
+  }
+  return false;
+}
 function snapBall() {
   if (S.phase === 'pre' && S.stage !== 'ready') { breakFromSideline(); return; }
   snapAt = performance.now();
@@ -3155,7 +3185,7 @@ window.GRID = { S: S, ents: ents, input: input, tick: tick, snap: snapBall, thro
   start: startGame, NET: NET, ask: snapEnts, doDive: doDive, doJuke: doJuke, doSpin: doSpin,
   doHurdle: doHurdle, doCelebrate: doCelebrate, animateEnt: animateEnt,
   cam: cam, THREE: THREE, camera: cam, sceneRef: scene, scene2: scene,
-  flip: flipPossession, turn: turnoverOnDowns, tAt: turnoverAt, setHudRef: setHud, ban: bigBanner, td: touchdown };
+  flip: flipPossession, turn: turnoverOnDowns, tAt: turnoverAt, setHudRef: setHud, ban: bigBanner, td: touchdown, audible: audible, menMoving: menMoving, pressure: pocketPressure, endPlay: endPlay };
 
 </script>
 </body>
