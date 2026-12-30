@@ -246,7 +246,7 @@
   <h1>GRID<span>IRON</span></h1>
   <div class="sub">one on one football. four downs, ten yards, real people over a code.</div>
   <div id="netState">ready</div>
-  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1127 GAME</div>
+  <div id="buildTag" style="font:11px/1.4 ui-monospace,monospace;color:#8a94a6;letter-spacing:2px;margin-top:6px">BUILD 1128 SPEED</div>
   <div class="row">
     <div id="qualRow"></div>
     <button class="primary" id="bHost">HOST A GAME</button>
@@ -1902,9 +1902,9 @@ function aiRusher(e, dt, carrier) {
   if (carrier && d < 9) {
     const dx2 = tgt.pos.x - e.pos.x, dz2 = tgt.pos.z - e.pos.z;
     const dd2 = Math.hypot(dx2, dz2) || 0.0001;
-    const st = Math.min(dd2, 13.4 * dt);
+    const st = Math.min(dd2, 11.6 * dt);
     e.pos.x += dx2 / dd2 * st; e.pos.z += dz2 / dd2 * st;
-    e.vel.x = dx2 / dd2 * 13.4; e.vel.z = dz2 / dd2 * 13.4;
+    e.vel.x = dx2 / dd2 * 11.6; e.vel.z = dz2 / dd2 * 11.6;
     e.group.position.set(e.pos.x, 0, e.pos.z);
     if (typeof e.faceTo === 'function') e.faceTo(e.vel.x, e.vel.z);
     return;
@@ -2645,13 +2645,18 @@ function tick(dt) {
     for (const k in ents) {
       const e = ents[k];
       const sp2 = Math.hypot(e.vel.x, e.vel.z);
-      const cap = e.coverKey && k.indexOf('d_') === 0 ? 12.2 : 10.6;
+      // one flat speed for everybody meant a runner could never outrun a back, and
+      // a corner could not close on a receiver. speeds now come off the position
+      let cap = 10.6;
+      if (k.indexOf('d_') === 0) cap = e.coverKey ? 11.9 : 11.3;
+      else if (e.key === 'o_qb') cap = 11.0;
+      else if (k.indexOf('o_ol') === 0 || k === 'o_te') cap = 9.0;
+      else if (k === 'o_rb' || k === 'o_wr1' || k === 'o_wr2' || k === 'o_wr3') cap = e.hasBall ? 12.8 : 11.6;
+      if (e.key === S.ctrl) cap += e.hasBall ? 0.5 : 0.2;
       if (sp2 > cap) { const f2 = cap / sp2; e.vel.x *= f2; e.vel.z *= f2; }
     }
     stepBall(dt);
     const car = findCarrier();
-    if (window.__d4) { let nd=99,nk='-'; for (const k in ents){ if(k.indexOf('d_')!==0) continue; const dd=dist2d(ents[k].pos,(car||{pos:{x:0,z:0}}).pos); if(dd<nd){nd=dd;nk=k;} }
-      window.__d4.push([car?car.key:'-', Math.round((car||{pos:{z:0}}).pos.z), +Math.hypot((car||{vel:{x:0,z:0}}).vel.x||0,(car||{vel:{x:0,z:0}}).vel.z||0).toFixed(1), +nd.toFixed(1), nk]); }
     if (car && car.key.indexOf('o_') === 0) {
       const qbStillHome = car.key === 'o_qb' && car.pos.z <= S.los + 0.6;
       for (const k in ents) {
